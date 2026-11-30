@@ -16,7 +16,7 @@ function Invoke-Checked($exe, $arguments) {
 }
 
 if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
-    throw 'Video Scout v0.5 setup requires Windows x64 and a 64-bit PowerShell.'
+    throw 'ScrollLess setup requires Windows x64 and a 64-bit PowerShell.'
 }
 
 $nodeVersion = '26.7.0'
@@ -81,10 +81,10 @@ $env:HF_HOME = Join-Path $runtime 'hf-cache'
 Invoke-Checked $python @((Join-Path $root 'tools/setup-asr-v05.py'),$model)
 
 if ($ClaudeCode) {
-    $destination = Join-Path $root '.claude/skills/video-scout'
+    $destination = Join-Path $root '.claude/skills/scrollless'
     New-Item -ItemType Directory -Force -Path $destination | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root '.agents/skills/video-scout/SKILL.md') -Destination $destination -Force
-    Copy-Item -LiteralPath (Join-Path $root '.agents/skills/video-scout/LICENSE') -Destination $destination -Force
+    Copy-Item -LiteralPath (Join-Path $root '.agents/skills/scrollless/SKILL.md') -Destination $destination -Force
+    Copy-Item -LiteralPath (Join-Path $root '.agents/skills/scrollless/LICENSE') -Destination $destination -Force
 }
 Invoke-Checked $node @((Join-Path $root 'tools/pipeline-v05.mjs'),'doctor')
-Write-Host 'Next: if you have not authorized Bilibili, run .\video-scout-auth.cmd in a local terminal.'
+Write-Host 'Next: if you have not authorized Bilibili, run .\scrollless-auth.cmd in a local terminal.'

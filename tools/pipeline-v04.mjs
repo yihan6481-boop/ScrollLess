@@ -5,6 +5,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openEvidenceCache } from './cache-v04.mjs';
 import { discoverBatch } from './discovery-batch-v05.mjs';
 import { packReviewBatch } from './agent-review-v05.mjs';
+import { editInterests, listInterests, readInterestInput } from './interests-v05.mjs';
+import { runJevPreview } from './jev-preview-v05.mjs';
 import { getEvidence, heldFullEvidence } from './evidence-v04.mjs';
 import { withBilibiliMcp } from './mcp-stdio-v04.mjs';
 import { createPreviewClassifier, loadPreviewRouting, previewPromptVersion } from './ollama-preview-v04.mjs';
@@ -64,6 +66,24 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
     const existing = db.prepare('SELECT 1 FROM v04_candidates WHERE run_id=? LIMIT 1').get(runId);
     const snapshot=taxonomySnapshot(existing ? readExampleTaxonomy() : readTaxonomy());
     db.prepare('INSERT INTO v05_taxonomies VALUES (?,?)').run(runId,JSON.stringify(snapshot));
+    return snapshot;
+  }
+  function setRunTaxonomy(runId,markdown) {
+    const snapshot=taxonomySnapshot(markdown);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const prior=classification(runId);
+      if(prior?.hash!==snapshot.hash) {
+        if(prior || db.prepare('SELECT 1 FROM v04_candidates WHERE run_id=? LIMIT 1').get(runId)) {
+          throw new Error('该批次已固定兴趣，请使用新的运行 ID');
+        }
+        db.prepare('INSERT INTO v05_taxonomies VALUES (?,?)').run(runId,JSON.stringify(snapshot));
+      }
+      db.exec('COMMIT');
+    } catch(error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
     return snapshot;
   }
   function withRunLease(runId, work) {
@@ -247,7 +267,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
     });
     return {taxonomy_hash:snapshot.hash, tasks};
   }
-  function importAgentPreview(runId, results, reviewer) {
+  function importAgentPreview(runId, results, reviewer, {summarize=true}={}) {
     const snapshot=classification(runId);
     if(!snapshot || typeof reviewer!=='string' || !reviewer.trim() || reviewer.length>80 ||
         !Array.isArray(results) || results.length<1 || results.length>15 ||
@@ -281,7 +301,11 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       throw error;
     }
     for(const key of release)cache.release(key);
-    return status(runId);
+    if(summarize)return status(runId);
+  }
+  function previewWithJev(runId,signal,limit) {
+    return withRunLease(runId,()=>runJevPreview({classification,agentPreview,importAgentPreview,status},
+      runId,{fetchImpl,signal,limit}));
   }
   async function screen(runId, signal, recoverTopics=false) {
     if(agent)return screenAgent(runId,signal);
@@ -582,7 +606,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       return {...current,recommended};
     }finally{history.db.close();}
   }
-  return {seed,screen,agentPreview,importAgentPreview,classification,evaluationPreview,recordFeedback,retryInvalidPreview,prepare,repairReviewEvidence,status,report,preview,full,cache,close(){db.close();preview.close();full.close();cache.close();}};
+  return {seed,screen,previewWithJev,agentPreview,importAgentPreview,classification,setRunTaxonomy,evaluationPreview,recordFeedback,retryInvalidPreview,prepare,repairReviewEvidence,status,report,preview,full,cache,close(){db.close();preview.close();full.close();cache.close();}};
 }
 
 export async function main([action,runId,arg,extra,reason], {agent=false}={}) {
@@ -595,11 +619,24 @@ export async function main([action,runId,arg,extra,reason], {agent=false}={}) {
     switch(action){
       case 'evaluation-preview': return engine.evaluationPreview(runId);
       case 'feedback': return engine.recordFeedback(runId,arg,extra);
+      case 'run-interests': {
+        const markdown=editInterests(currentTaxonomy(),'set',readInterestInput(arg));
+        const snapshot=engine.setRunTaxonomy(runId,markdown);
+        return {run_id:runId,taxonomy_hash:snapshot.hash,...listInterests(markdown)};
+      }
       case 'taxonomy': return {...(engine.classification(runId)??taxonomySnapshot(currentTaxonomy())),
         preview_rubric:readFileSync(join(root,'prompts','agent-preview-v05.md'),'utf8')};
+      case 'preview': {
+        const limit=arg===undefined?Infinity:Number(arg);
+        if(!agent || (arg!==undefined && (!/^\d+$/.test(arg)||!Number.isSafeInteger(limit)||limit<1))) {
+          throw new Error('INVALID_JEV_PREVIEW_LIMIT');
+        }
+        return engine.previewWithJev(runId,ctrl.signal,limit);
+      }
       case 'preview-queue': return engine.agentPreview(runId);
       case 'import-preview': return engine.importAgentPreview(runId,read(arg),extra);
-      case 'doctor': if(agent)return {node:process.version,backend:'agent',taxonomy:taxonomySnapshot(currentTaxonomy()).hash};
+      case 'doctor': if(agent)return {node:process.version,backend:'agent',preview_backend:'jev',
+        jev_configured:!!process.env.TYPESAFE_API_KEY?.trim(),taxonomy:taxonomySnapshot(currentTaxonomy()).hash};
         return {node:process.version,backend:routing.codex.backend,previewEndpoint:localEndpoint()};
       case 'discover': {
         if(!/^\d+$/.test(arg??'')||!/^\d+$/.test(extra??''))throw new Error('EXPLICIT_HOME_AND_FOLLOWING_LIMITS_REQUIRED');
@@ -619,9 +656,13 @@ export async function main([action,runId,arg,extra,reason], {agent=false}={}) {
       case 'prepare-full': return await engine.prepare(runId,ctrl.signal);
       case 'prepare-recovered-topics': return await engine.prepare(runId,ctrl.signal,true);
       case 'recheck-full-evidence': return await engine.prepare(runId,ctrl.signal,false,true);
-      case 'resume':
-        if(agent||engine.status(runId).candidates.some(x=>introWork.has(x.state)))await engine.screen(runId,ctrl.signal);
+      case 'resume': {
+        const current=engine.status(runId);
+        const updated=agent||current.candidates.some(x=>introWork.has(x.state))
+          ? await engine.screen(runId,ctrl.signal):current;
+        if(agent&&updated.counts.PENDING_AGENT_PREVIEW)await engine.previewWithJev(runId,ctrl.signal);
         return await engine.prepare(runId,ctrl.signal);
+      }
       case 'review-batch': return packReviewBatch(engine.full,runId);
       case 'review-queue': return engine.full.list(runId).filter(x=>x.state==='PENDING_GPT_REVIEW'&&!engine.full.heldPages(x).length)
         .slice(0,routing.codex.routes.gpt_full_review.batch_size)
@@ -704,14 +745,14 @@ export async function main([action,runId,arg,extra,reason], {agent=false}={}) {
         const coverage=['## 本轮覆盖','',
           `- 已处理 ${finished}/${report.total}，其中已跳过或淘汰 ${filtered}`,
           `- 未开始 ${unprocessed}，待补证据 ${needs_evidence}，暂停 ${paused}，技术失败 ${failed}`,
-          `- 待 Agent 片头初筛 ${pending_gpt_preview}，待 Agent 全文精读 ${pending_gpt_review}`,'',
+          `- 待 ${agent?'Jev':'Agent'} 片头初筛 ${pending_gpt_preview}，待 Agent 全文精读 ${pending_gpt_review}`,'',
           ...(report.source_audit?[
             `- 发现 首页 ${report.source_audit.home?.received??'未知'}/${report.source_audit.home?.requested??'未知'}，关注 ${report.source_audit.following?.received??'未知'}/${report.source_audit.following?.requested??'未知'}`,
             ...(report.source_audit.error?['- 发现失败 '+safe(report.source_audit.error.code)]:[]),'']:[]),
           ...Object.entries(report.counts).map(([state,count])=>'- '+state+' '+count),
         ];
         const sections=agent ? [...recommendations,'',...coverage] : [...coverage,'',...recommendations];
-        const markdown=[agent?'# Video Scout V0.5':'# Video Scout V0.4','',report.outcome,'',...sections].join('\n')+'\n';
+        const markdown=[agent?'# ScrollLess':'# Video Scout V0.4','',report.outcome,'',...sections].join('\n')+'\n';
         writeFileSync(join(dir,'report.md'),markdown);
         writeFileSync(join(dir,'audit.json'),JSON.stringify(report,null,2)+'\n');
         return {file:join(dir,'report.md'),complete:report.complete,outcome:report.outcome,summary:report.summary,

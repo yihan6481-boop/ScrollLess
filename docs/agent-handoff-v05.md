@@ -1,11 +1,12 @@
 # Agent 兼容与手动交接
 
-用同一份 Skill 调用项目命令。下文省略 Windows 命令前缀 `.\video-scout.cmd`。在 Windows 项目根目录执行命令，结果文件保存为 UTF-8 JSON，放在 `.video-scout/`。手动交接只把用户授权提供的任务证据交给评审客户端。
+用同一份 Skill 调用项目命令。下文省略 Windows 命令前缀 `.\scrollless.cmd`。在 Windows 项目根目录执行命令，结果文件保存为 UTF-8 JSON，放在 `.video-scout/`。手动交接只把用户授权提供的任务证据交给评审客户端。
 
 | 操作 | 输入与输出 |
 | --- | --- |
 | `self-check` | 离线验证任务读取、结果写入、校验与报告。 |
 | `discover RUN 5 2`；`screen RUN` | 发现候选，准备最多 20 秒的片头证据。 |
+| `preview RUN [条数]` | 调用 Jev 初筛并逐条保存结果。已有决定会被复用。 |
 | `taxonomy RUN`；`preview-queue RUN` | 读取版本固定的分类与一批任务。重复领取会返回仍待处理的任务。 |
 | `import-preview RUN FILE REVIEWER` | 提交 `[{task_id,decision,subcategory,reason}]`。有效决定为 PASS_V2、SKIPPED、NEEDS_MORE_EVIDENCE。 |
 | `prepare RUN`；`review-batch RUN`；`review-queue RUN` | 准备通过初筛的视频全文。批量入口返回共享规则和完整证据包，单任务入口支持长材料分段。 |

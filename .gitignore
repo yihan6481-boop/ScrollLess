@@ -3,4 +3,5 @@ runs/
 node_modules/
 __pycache__/
 .claude/skills/video-scout/
+.claude/skills/scrollless/
 release/

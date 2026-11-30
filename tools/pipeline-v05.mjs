@@ -2,9 +2,10 @@ import { main } from './pipeline-v04.mjs';
 import { cpuAsrReady } from './media-v04.mjs';
 import { withBilibiliMcp } from './mcp-stdio-v04.mjs';
 import { selfCheck } from './self-check-v05.mjs';
+import { interestsCommand } from './interests-v05.mjs';
 
 const args = process.argv.slice(2);
-const supported = new Set(['doctor','self-check','discover','status','screen','resume','taxonomy','preview-queue',
+const supported = new Set(['doctor','self-check','discover','status','screen','resume','interests','taxonomy','preview','preview-queue',
   'import-preview','prepare','review-batch','review-queue','read-review','read-review-part','save-review-parts','hold-review-part',
   'repair-review-evidence','import-review','report','feedback','cleanup','evaluation-preview']);
 
@@ -13,7 +14,11 @@ try {
   process.env.VIDEO_SCOUT_CPU_ASR = '1';
   let result;
   if (args[0] === 'self-check') result = await selfCheck();
-  else if (args[0] === 'doctor') {
+  else if (args[0] === 'interests') {
+    result = args[1] === 'run'
+      ? await main(['run-interests',args[2],args[3]],{agent:true})
+      : await interestsCommand(args[1],args[2]);
+  } else if (args[0] === 'doctor') {
     result = await main(['doctor','setup'],{agent:true});
     result.cpu_asr = await cpuAsrReady();
     result.bilibili_mcp = await withBilibiliMcp(mcp =>
