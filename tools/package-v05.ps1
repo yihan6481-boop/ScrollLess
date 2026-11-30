@@ -16,6 +16,7 @@ try {
         'LICENSE','README.md','AGENTS.md','.gitignore','package.json','package-lock.json',
         'setup-windows.ps1','scrollless.cmd','scrollless-auth.cmd','video-scout.cmd','video-scout-auth.cmd',
         '.agents/skills/scrollless/LICENSE','.agents/skills/scrollless/SKILL.md',
+        '.agents/skills/scrollless/references/review-protocol.md',
         '.agents/skills/scrollless/agents/openai.yaml','config/model-routing-v04.json',
         'docs/interests-example.md','docs/agent-handoff-v05.md','docs/evaluation-v05.md',
         'prompts/full-review-v04.md','prompts/preview-adjudication-v04.md','prompts/preview-v04.md',
@@ -35,8 +36,7 @@ try {
         New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $root $file) -Destination $target -Force
     }
-    Copy-Item -LiteralPath (Join-Path $root '.agents/skills/scrollless/SKILL.md') -Destination $skill
-    Copy-Item -LiteralPath (Join-Path $root '.agents/skills/scrollless/LICENSE') -Destination $skill
+    Copy-Item -Path (Join-Path $root '.agents/skills/scrollless/*') -Destination $skill -Recurse -Force
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $version = (Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
     $packages = @{}

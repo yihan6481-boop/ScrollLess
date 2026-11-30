@@ -87,8 +87,7 @@ Invoke-Checked $python @((Join-Path $root 'tools/setup-asr-v05.py'),$model)
 if ($ClaudeCode) {
     $destination = Join-Path $root '.claude/skills/scrollless'
     New-Item -ItemType Directory -Force -Path $destination | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root '.agents/skills/scrollless/SKILL.md') -Destination $destination -Force
-    Copy-Item -LiteralPath (Join-Path $root '.agents/skills/scrollless/LICENSE') -Destination $destination -Force
+    Copy-Item -Path (Join-Path $root '.agents/skills/scrollless/*') -Destination $destination -Recurse -Force
 }
 Invoke-Checked $node @((Join-Path $root 'tools/pipeline-v05.mjs'),'doctor')
 Write-Host 'Next: if you have not authorized Bilibili, run .\scrollless-auth.cmd in a local terminal.'
