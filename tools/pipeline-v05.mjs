@@ -1,0 +1,27 @@
+import { main } from './pipeline-v04.mjs';
+import { cpuAsrReady } from './media-v04.mjs';
+import { withBilibiliMcp } from './mcp-stdio-v04.mjs';
+import { selfCheck } from './self-check-v05.mjs';
+
+const args = process.argv.slice(2);
+const supported = new Set(['doctor','self-check','discover','status','screen','resume','taxonomy','preview-queue',
+  'import-preview','prepare','review-batch','review-queue','read-review','read-review-part','save-review-parts','hold-review-part',
+  'repair-review-evidence','import-review','report','feedback','cleanup','evaluation-preview']);
+
+try {
+  if (!supported.has(args[0])) throw new Error('UNKNOWN_COMMAND: 见 README.md');
+  process.env.VIDEO_SCOUT_CPU_ASR = '1';
+  let result;
+  if (args[0] === 'self-check') result = await selfCheck();
+  else if (args[0] === 'doctor') {
+    result = await main(['doctor','setup'],{agent:true});
+    result.cpu_asr = await cpuAsrReady();
+    result.bilibili_mcp = await withBilibiliMcp(mcp =>
+      mcp.tools.has('get_video_metadata') && mcp.tools.has('get_video_transcript')).catch(()=>false);
+  } else result = await main(args,{agent:true});
+  console.log(JSON.stringify(result,null,args[0]==='review-batch'?0:2));
+  if (args[0]==='doctor' && (!result.cpu_asr || !result.bilibili_mcp)) process.exitCode=1;
+} catch (error) {
+  console.error(error.message);
+  process.exitCode=1;
+}

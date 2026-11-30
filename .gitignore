@@ -1,0 +1,6 @@
+.video-scout/
+runs/
+node_modules/
+__pycache__/
+.claude/skills/video-scout/
+release/

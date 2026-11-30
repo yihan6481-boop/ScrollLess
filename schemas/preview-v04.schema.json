@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bvid", "decision", "subcategory"],
+  "properties": {
+    "bvid": { "type": "string" },
+    "decision": { "enum": ["PASS_V2", "SKIPPED"] },
+    "subcategory": { "type": ["string", "null"] }
+  }
+}

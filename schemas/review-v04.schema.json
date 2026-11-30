@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v2_subcategory","scores","reasons","covered_parts","evidence","whole_video_value","credibility_caveats","visual_limitations","blocker","claims","version_scope","verification_sources"],
+  "properties": {
+    "v2_subcategory": {"type":["string","null"],"pattern":"^[0-9]{2}\\.[0-9]{2}$"},
+    "scores": {"type":["array","null"],"minItems":5,"maxItems":5,"items":{"type":"integer","enum":[0,1,2]}},
+    "reasons": {"type":["array","null"],"minItems":5,"maxItems":5,"items":{"type":"string","minLength":1,"maxLength":160}},
+    "covered_parts": {"type":"array","minItems":1,"items":{"type":"string"}},
+    "evidence": {"type":"array","minItems":2,"maxItems":5,"items":{
+      "type":"object","additionalProperties":false,"required":["page","start","end","quote"],
+      "properties":{"page":{"type":"integer"},"start":{"type":"number"},"end":{"type":"number"},"quote":{"type":"string","minLength":3,"maxLength":80}}
+    }},
+    "whole_video_value":{"type":"string","minLength":1,"maxLength":200},
+    "credibility_caveats":{"type":"string","maxLength":200},
+    "visual_limitations":{"type":"string","maxLength":200},
+    "blocker":{"type":["null","string"],"maxLength":160},
+    "claims":{"type":"array","maxItems":5,"items":{"type":"string","maxLength":120}},
+    "version_scope":{"type":"string","maxLength":80},
+    "verification_sources":{"type":"array","maxItems":5,"items":{"type":"string","maxLength":240}}
+  }
+}
