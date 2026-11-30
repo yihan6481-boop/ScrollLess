@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const taxonomy = readFileSync(new URL('../docs/content-taxonomy-v2.md', import.meta.url), 'utf8');
-const activeSection = taxonomy.split(/^## 3\./m)[1].split(/^## 4\./m)[0];
-export const activeSubcategories = new Set(Array.from(activeSection.matchAll(/^\| (\d{2}\.\d{2}) /gm), match => match[1]));
+// Preserve category codes accepted by the historical event and review contracts.
+const legacyCategoryCounts = [9, 6, 7, 12, 6, 6, 6, 6, 6, 7, 6, 7];
+const categoryNumber = index => String(index + 1).padStart(2, '0');
+export const activeSubcategories = new Set(legacyCategoryCounts.flatMap((count, group) =>
+  Array.from({length: count}, (_, topic) => categoryNumber(group) + '.' + categoryNumber(topic))
+));
 const states = new Set(['PASS_V2', 'SKIP_OUT_OF_SCOPE', 'UNREADABLE']);
 const evidenceSources = new Set(['subtitle', 'ai_subtitle', 'ocr', 'mixed']);
 const scoreKeys = ['content_value', 'depth_concreteness', 'credibility', 'practical_gain', 'watchability'];

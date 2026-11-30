@@ -3,9 +3,9 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withGpuLease } from './gpu-v04.mjs';
-import { readTaxonomy, taxonomySnapshot } from './taxonomy-v05.mjs';
+import { interestsPath, readTaxonomy, taxonomySnapshot } from './taxonomy-v05.mjs';
 
-const taxonomyPath=fileURLToPath(new URL('../.video-scout/taxonomy-v2.md',import.meta.url));
+const taxonomyPath=fileURLToPath(interestsPath);
 const globalPrefix='- 全局跳过：';
 const includePrefix='- 关注范围：';
 const excludePrefix='- 跳过内容：';

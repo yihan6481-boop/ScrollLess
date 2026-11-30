@@ -1,17 +1,28 @@
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 
-const path = new URL('../docs/content-taxonomy-v2.md', import.meta.url);
-export const readExampleTaxonomy = () => readFileSync(path, 'utf8');
+const examplePath = new URL('../docs/interests-example.md', import.meta.url);
+const legacyPath = new URL('../.video-scout/taxonomy-v2.md', import.meta.url);
+export const interestsPath = new URL('../.video-scout/interests.md', import.meta.url);
+export const readExampleTaxonomy = () => readFileSync(examplePath, 'utf8');
 
-export function readTaxonomy() {
+// Older runs could record topic skips without storing a taxonomy snapshot.
+export const legacyTaxonomyHashes = new Set([
+  '76f7165eb1782736a79d3a4c6d149e940eeb243deee03f9a91de5ffae7593601',
+  '7e81f4a4169a851ab7a283424be4c3f64b4bc183e03ca21c3c7c7363bee1b30c',
+]);
+
+function readOrFallback(path, fallback) {
   try {
-    return readFileSync(new URL('../.video-scout/taxonomy-v2.md', import.meta.url),'utf8');
+    return readFileSync(path, 'utf8');
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    return readExampleTaxonomy();
+    return fallback();
   }
 }
+
+export const readLegacyTaxonomy = () => readOrFallback(legacyPath, readExampleTaxonomy);
+export const readTaxonomy = () => readOrFallback(interestsPath, readLegacyTaxonomy);
 
 export function taxonomySnapshot(markdown) {
   const active = /^## 3\.[^\r\n]*\r?\n([\s\S]*?)(?=^## 4\.)/m.exec(markdown)?.[1]?.trim();

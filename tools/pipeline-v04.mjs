@@ -16,7 +16,7 @@ import { digest, openReviewQueue, routing, verifiedFullPart } from './review-que
 import { withGpuLease } from './gpu-v04.mjs';
 import { openHistory, privateDb } from './history.mjs';
 import { activeSubcategories } from './whole-video.mjs';
-import { readTaxonomy as currentTaxonomy, readExampleTaxonomy, taxonomySnapshot } from './taxonomy-v05.mjs';
+import { readTaxonomy as currentTaxonomy, readLegacyTaxonomy, legacyTaxonomyHashes, taxonomySnapshot } from './taxonomy-v05.mjs';
 
 const root = fileURLToPath(new URL('../',import.meta.url));
 const cachePath = join(root,'.video-scout','cache','transcripts','evidence-v04.sqlite');
@@ -64,7 +64,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
     if(saved)return JSON.parse(saved.snapshot);
     if(!create)return null;
     const existing = db.prepare('SELECT 1 FROM v04_candidates WHERE run_id=? LIMIT 1').get(runId);
-    const snapshot=taxonomySnapshot(existing ? readExampleTaxonomy() : readTaxonomy());
+    const snapshot=taxonomySnapshot(existing ? readLegacyTaxonomy() : readTaxonomy());
     db.prepare('INSERT INTO v05_taxonomies VALUES (?,?)').run(runId,JSON.stringify(snapshot));
     return snapshot;
   }
@@ -136,7 +136,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
         const snapshot=agent ? classification(runId,true) : null;
         const add=db.prepare('INSERT OR IGNORE INTO v04_candidates VALUES (?,?,?,?)');
         const readCandidate=db.prepare('SELECT * FROM v04_candidates WHERE run_id=? AND bvid=?');
-        const defaultHash=agent?taxonomySnapshot(readExampleTaxonomy()).hash:null;
+        const defaultHash=legacyTaxonomyHashes.has(snapshot?.hash)?snapshot.hash:null;
         const previousCandidate=db.prepare(`SELECT 1 FROM v04_candidates candidate
           LEFT JOIN v05_taxonomies taxonomy ON taxonomy.run_id=candidate.run_id
           LEFT JOIN full_review_tasks review ON review.id=json_extract(candidate.data,'$.review_id')

@@ -17,7 +17,7 @@ try {
         'setup-windows.ps1','scrollless.cmd','scrollless-auth.cmd','video-scout.cmd','video-scout-auth.cmd',
         '.agents/skills/scrollless/LICENSE','.agents/skills/scrollless/SKILL.md',
         '.agents/skills/scrollless/agents/openai.yaml','config/model-routing-v04.json',
-        'docs/content-taxonomy-v2.md','docs/agent-handoff-v05.md','docs/evaluation-v05.md',
+        'docs/interests-example.md','docs/agent-handoff-v05.md','docs/evaluation-v05.md',
         'prompts/full-review-v04.md','prompts/preview-adjudication-v04.md','prompts/preview-v04.md',
         'schemas/review-v04.schema.json','schemas/preview-adjudication-v04.schema.json','schemas/preview-v04.schema.json',
         'tools/agent-review-v05.mjs','tools/asr-local-v04.py','tools/cache-v04.mjs','tools/discovery-adapter-v04.mjs',

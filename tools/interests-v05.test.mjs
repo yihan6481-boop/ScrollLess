@@ -32,7 +32,7 @@ test('patches named interests without changing other legacy sections or adding i
   const active=taxonomySnapshot(edited);
   assert.ok(active.codes.includes('01.01'));
   assert.ok(!active.codes.some(code=>code.startsWith('02.')));
-  assert.match(active.active,/以实测、操作步骤/);
+  assert.match(active.active,/实际演示/);
 });
 
 test('keeps IDs on a named patch and refuses ambiguous or empty changes',()=>{

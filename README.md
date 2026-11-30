@@ -2,7 +2,7 @@
 
 **不用刷 B 站首页，也能知道这轮有哪些视频值得花时间。**
 
-**v0.6.0 默认流程** · 片头取证 → **Jev 初筛** → 当前 Agent 整片评审 → 推荐榜
+**v0.6.1 默认流程** · 片头取证 → **Jev 初筛** → 当前 Agent 整片评审 → 推荐榜
 
 ScrollLess 读取授权后的首页推荐与关注流，按你的兴趣筛选，查字幕或在本机转写，最后给出带证据的观看清单。已看、不感兴趣和推荐记录留在本机，下次筛选会用上。
 
@@ -13,7 +13,7 @@ ScrollLess 读取授权后的首页推荐与关注流，按你的兴趣筛选，
 
 ## 第一次使用
 
-1. 下载并解压 [Windows x64 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.0/scrollless-v0.6.0-windows-x64.zip)，在项目根目录的 PowerShell 中运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1`。使用 Claude Code 时可加 `-ClaudeCode` 安装同一份 Skill 到项目的 Claude 技能目录。
+1. 下载并解压 [Windows x64 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.1/scrollless-v0.6.1-windows-x64.zip)，在项目根目录的 PowerShell 中运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1`。使用 Claude Code 时可加 `-ClaudeCode` 安装同一份 Skill 到项目的 Claude 技能目录。
 2. 在你自己的本机终端运行 `.\scrollless-auth.cmd`，按提示授权 B 站。已有有效授权会复用。凭据只进本机向导。向导询问是否额外安装它自带的 ASR 时选 No，ScrollLess 已准备自己的 CPU 转写。
 3. 在启动 Agent 的环境中设置 `TYPESAFE_API_KEY`。Jev 接收当前批次的兴趣规则、视频标题、作者和短片头字幕，用于初筛。可以在 TypeSafe 控制台创建 API Key。 [TypeSafe 快速入门](https://docs.typesafe.ai/introduction/quickstart)
 4. 用下表的方式打开同一个项目目录，告诉你的 Agent：「使用 ScrollLess，筛选首页 5 条和关注流 2 条，给我值得看的视频和证据」。首次初始化会下载本地运行组件和转写模型。常规报告位于 `runs/<运行 ID>/report.md`。
@@ -28,22 +28,22 @@ ScrollLess 读取授权后的首页推荐与关注流，按你的兴趣筛选，
 
 | 想做什么 | 可以这样说 |
 | --- | --- |
-| 设置我的兴趣 | 「以后想看 AI 工具、摄影和个人理财，跳过泛 AI 新闻。」 |
+| 设置我的兴趣 | 「以后想看 AI 工具、摄影和学习方法，跳过泛 AI 新闻。」 |
 | 查看我的兴趣 | 「我现在在筛哪些内容？」 |
-| 修改我的兴趣 | 「加上做饭，去掉理财。摄影主要看夜景实拍。」 |
+| 修改我的兴趣 | 「加上做饭。摄影主要看夜景实拍。」 |
 
-Agent 会整理、保存并用简短一句话确认。只说主题名就够了，分类编号由程序自动处理。长期兴趣从下一批生效，续跑仍使用原批次的分类。你也可以说「只在这次筛摄影」，这次的范围会跟随该批次，长期兴趣保存在本机。直接试用时可使用[作者示例](docs/content-taxonomy-v2.md)。
+Agent 会整理、保存并用简短一句话确认。只说主题名就够了，分类编号由程序自动处理。长期兴趣从下一批生效，续跑仍使用原批次的分类。你也可以说「只在这次筛摄影」，这次的范围会跟随该批次，长期兴趣保存在本机。直接试用时可使用[兴趣示例](docs/interests-example.md)。
 
 <details>
 <summary>进阶用法：手动编辑兴趣文件</summary>
 
-初始化会把示例复制成 `.video-scout/taxonomy-v2.md`。保留 `## 3.` 和 `## 4.` 两个标题编号，在第 3 节修改主动关注主题。子类使用唯一的 `NN.NN` 编号，前两位与所属栏目一致。运行 `.\scrollless.cmd taxonomy check` 可检查格式。
+本机配置在 `.video-scout/interests.md`。从旧版升级时，已有兴趣会自动沿用。保留 `## 3.` 和 `## 4.` 两个标题编号，在第 3 节修改主动关注主题。子类使用唯一的 `NN.NN` 编号，前两位与所属栏目一致。运行 `.\scrollless.cmd taxonomy check` 可检查格式。
 
 </details>
 
 ## Agent 安装与验证
 
-[下载通用 Skill 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.0/scrollless-v0.6.0-skill.zip)。
+[下载通用 Skill 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.1/scrollless-v0.6.1-skill.zip)。
 
 | Agent | 怎么加载 | 客户端兼容实测 |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Agent 会整理、保存并用简短一句话确认。只说主题名就够了�
 
 ## v0.5.0 历史评测（GPT 初筛）
 
-这份数据来自 v0.5.0。那一版用作者示例 V2 和 Codex `gpt-6.2-sol` 跑了一批 250 条去重候选（首页 200、关注 50）。跑后使用同一模型按标题与可用片头证据复核，详见[评测记录](docs/evaluation-v05.md)。
+这份数据来自 v0.5.0。那一版用当时的兴趣配置和 Codex `gpt-6.2-sol` 跑了一批 250 条去重候选（首页 200、关注 50）。跑后使用同一模型按标题与可用片头证据复核，详见[评测记录](docs/evaluation-v05.md)。
 
 | 指标 | 本次结果 |
 | --- | --- |

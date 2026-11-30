@@ -1,3 +1,4 @@
+import { readExampleTaxonomy } from './taxonomy-v05.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -81,7 +82,7 @@ test('agent full review uses custom taxonomy and preserves feedback and favorite
   } finally {engine.close();}
 });
 
-test('legacy topic skips remain deduplicated until the user changes their taxonomy', t => {
+test('legacy topic skips can be revisited with the new interest example', t => {
   const dir=mkdtempSync(join(tmpdir(),'scout-agent-legacy-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const cache=join(dir,'evidence.db'), history=join(dir,'history.db');
@@ -91,13 +92,8 @@ test('legacy topic skips remain deduplicated until the user changes their taxono
   const db=new DatabaseSync(cache);
   db.prepare("UPDATE v04_candidates SET state='SKIPPED' WHERE run_id='legacy'").run();
   db.close();
-  const current=openPipeline(cache,history,{agent:true});
+  const current=openPipeline(cache,history,{agent:true,readTaxonomy:readExampleTaxonomy});
   try {
-    assert.equal(current.seed('default',[candidate]).counts.HISTORY_EXCLUDED,1);
+    assert.equal(current.seed('default',[candidate]).counts.DISCOVERED,1);
   } finally { current.close(); }
-  const edited=openPipeline(cache,history,{agent:true,
-    readTaxonomy:()=> '## 3. Active\n| 90.01 自定义 | 示例 |\n## 4. On demand'});
-  try {
-    assert.equal(edited.seed('custom',[candidate]).counts.DISCOVERED,1);
-  } finally { edited.close(); }
 });

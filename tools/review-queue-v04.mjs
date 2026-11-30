@@ -6,13 +6,15 @@ import { evidenceHash, openEvidenceCache } from './cache-v04.mjs';
 import { heldFullEvidence, introAudioDisagrees } from './evidence-v04.mjs';
 import { activeSubcategories, favoriteBonus } from './whole-video.mjs';
 
+import { readLegacyTaxonomy } from './taxonomy-v05.mjs';
+
 export const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 export const rubric = read('../prompts/full-review-v04.md');
 export const reviewSchema = JSON.parse(read('../schemas/review-v04.schema.json'));
 export const routing = JSON.parse(read('../config/model-routing-v04.json'));
 export const dimensions = ['content_value','depth_concreteness','credibility','practical_gain','watchability'];
-const taxonomy = read('../docs/content-taxonomy-v2.md');
+const taxonomy = readLegacyTaxonomy();
 const taxonomyHash = digest(taxonomy);
 const activeTaxonomy = taxonomy.split(/^## 3\./m)[1].split(/^## 4\./m)[0];
 const privatePath = fileURLToPath(new URL('../.video-scout/cache/transcripts/evidence-v04.sqlite', import.meta.url));

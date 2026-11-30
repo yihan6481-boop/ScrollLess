@@ -5,9 +5,13 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $runtime = Join-Path $root '.video-scout/runtime'
 New-Item -ItemType Directory -Force -Path $runtime | Out-Null
-$taxonomy = Join-Path $root '.video-scout/taxonomy-v2.md'
-if (!(Test-Path -LiteralPath $taxonomy)) {
-    Copy-Item -LiteralPath (Join-Path $root 'docs/content-taxonomy-v2.md') -Destination $taxonomy
+$interests = Join-Path $root '.video-scout/interests.md'
+if (!(Test-Path -LiteralPath $interests)) {
+    $source = Join-Path $root '.video-scout/taxonomy-v2.md'
+    if (!(Test-Path -LiteralPath $source)) {
+        $source = Join-Path $root 'docs/interests-example.md'
+    }
+    Copy-Item -LiteralPath $source -Destination $interests
 }
 
 function Invoke-Checked($exe, $arguments) {

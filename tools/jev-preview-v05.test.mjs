@@ -24,7 +24,7 @@ test('uses TypeSafe Choice with the frozen taxonomy and sends only bounded previ
     const body=JSON.parse(options.body);
     assert.equal(body.model,'jev-latest');
     assert.equal(body.questions.relevance.type,'choice');
-    assert.match(body.questions.topic.criteria.topic_01_01,/GPT/);
+    assert.match(body.questions.topic.criteria.topic_01_01,/AI 工具/);
     assert.equal(body.state.title,task.title);
     assert.ok(!Object.hasOwn(body.state,'bvid'));
     assert.deepEqual(body.state.intro,['迁移测试和实际操作']);
