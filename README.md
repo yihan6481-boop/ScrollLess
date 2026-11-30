@@ -2,6 +2,8 @@
 
 **不用刷 B 站首页，也能知道这轮有哪些视频值得花时间。**
 
+**v0.6.0 默认流程** · 片头取证 → **Jev 初筛** → 当前 Agent 整片评审 → 推荐榜
+
 ScrollLess 读取授权后的首页推荐与关注流，按你的兴趣筛选，查字幕或在本机转写，最后给出带证据的观看清单。已看、不感兴趣和推荐记录留在本机，下次筛选会用上。
 
 > **报告示例（虚构条目）**
@@ -16,7 +18,9 @@ ScrollLess 读取授权后的首页推荐与关注流，按你的兴趣筛选，
 3. 在启动 Agent 的环境中设置 `TYPESAFE_API_KEY`。Jev 接收当前批次的兴趣规则、视频标题、作者和短片头字幕，用于初筛。可以在 TypeSafe 控制台创建 API Key。 [TypeSafe 快速入门](https://docs.typesafe.ai/introduction/quickstart)
 4. 用下表的方式打开同一个项目目录，告诉你的 Agent：「使用 ScrollLess，筛选首页 5 条和关注流 2 条，给我值得看的视频和证据」。首次初始化会下载本地运行组件和转写模型。常规报告位于 `runs/<运行 ID>/report.md`。
 
-可选自检为 `.\scrollless.cmd self-check`，使用离线样例验证任务、结果与报告。 `.\scrollless.cmd doctor` 检查实际本地运行组件。首次发现会验证 B 站会话是否可用。**推荐组合是 Jev 初筛，当前 Agent 评整片。** Jev 调用失败时会保留已完成结果，用同一运行 ID 可以继续。
+可选自检为 `.\scrollless.cmd self-check`，使用离线样例验证任务、结果与报告。 `.\scrollless.cmd doctor` 检查实际本地运行组件。首次发现会验证 B 站会话是否可用。输出 `preview_backend: jev` 和 `jev_configured: true` 时，说明当前进程能读到 Jev 的配置。
+
+`screen RUN` 准备片头证据，`preview RUN` 调用 Jev 并写入初筛结果。已有待初筛批次时，可用 `preview RUN 1` 只试一条。Jev 调用失败时会保留已完成结果，用同一运行 ID 可以继续。
 
 ## 用一句话设置兴趣
 
@@ -64,9 +68,9 @@ Agent 会整理、保存并用简短一句话确认。只说主题名就够了�
 
 已有 Video Scout 历史时，先停掉旧版本的运行并备份项目的 `.video-scout/`。在旧项目更新程序文件，或把这份本机数据目录复制到新项目，再按原 ID 续跑。历史、证据与任务使用原 SQLite 路径；有效的已完成记录会复用。旧版的 `video-scout.cmd` 和 `video-scout-auth.cmd` 仍可调用。
 
-## 250 条实测（原版初筛基线）
+## v0.5.0 历史评测（GPT 初筛）
 
-以作者示例 V2 和 Codex `gpt-6.2-sol` 跑一批 250 条去重候选（首页 200、关注 50）。跑后使用同一模型按标题与可用片头证据复核，详见[评测记录](docs/evaluation-v05.md)。
+这份数据来自 v0.5.0。那一版用作者示例 V2 和 Codex `gpt-6.2-sol` 跑了一批 250 条去重候选（首页 200、关注 50）。跑后使用同一模型按标题与可用片头证据复核，详见[评测记录](docs/evaluation-v05.md)。
 
 | 指标 | 本次结果 |
 | --- | --- |
