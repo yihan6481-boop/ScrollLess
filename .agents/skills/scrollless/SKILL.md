@@ -26,7 +26,7 @@ compatibility: 完整流程需要已初始化的 Windows x64 项目、本地命�
 | --- | --- |
 | 找不到 `scrollless.cmd` | 项目还没在这台电脑上。问用户是否同意下载：从 GitHub Releases 取 Windows x64 包解压，或克隆 `https://github.com/yihan6481-boop/ScrollLess`。得到同意后再做，之后按下一行初始化 |
 | `doctor` 里 `cpu_asr` 或 `bilibili_mcp` 为 `false`（项目未初始化） | 按下面「自行初始化」处理 |
-| `doctor` 显示 Jev 未配置，或缺 `TYPESAFE_API_KEY` | 停下，告诉用户在启动 Agent 的环境里设置 `TYPESAFE_API_KEY`。不要让用户把 Key 发到对话里 |
+| `doctor` 显示 Jev 未配置，或缺 `TYPESAFE_API_KEY` | 告诉用户可以在启动 Agent 的环境里设置 `TYPESAFE_API_KEY`，不要让用户把 Key 发到对话里。用户暂时没有 Key 或注册不了时，问一次是否改由 Agent 自己做片头初筛，得到同意后按「Agent 初筛」处理 |
 | B 站未授权或授权失效（常在 `discover` 时才暴露） | 停下，请用户在本机终端运行 `scrollless-auth.cmd`。不要代为输入凭据。授权完成后用同一 RUN ID 继续 |
 | Agent 不能在这台 Windows 机器上执行命令或读写项目文件 | 说明无法自动运行，改为手动交接，参见 `docs/agent-handoff-v05.md`（若有） |
 
@@ -59,7 +59,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
 
 1. 新批次选新的 RUN ID，小样本默认首页 5、关注 2：`scrollless.cmd discover RUN 5 2`。续跑时先 `status RUN`，并使用同一 ID。发现源失败时，报告具体原因和实际覆盖情况。
 2. 执行 `screen RUN` 准备片头，再执行 `preview RUN` 由 Jev 初筛。只试一条用 `preview RUN 1`。Jev 按该批次冻结的兴趣判断主题：明确无关则跳过，不能确定则保留待核查。
-3. Jev 缺 API Key 或调用失败时，报告具体原因。已写入的初筛结果会保留。修复后用同一 RUN ID 再执行 `preview RUN`。
+3. Jev 缺 API Key 或调用失败时，报告具体原因。已写入的初筛结果会保留。修复后用同一 RUN ID 再执行 `preview RUN`。用户没有 Key 时，改用下面的 Agent 初筛。
+
+### Agent 初筛（没有 Jev Key 时）
+
+这条路由当前 Agent 自己判断片头主题，视频标题、作者和字幕会交给 Agent 所用的模型。先得到用户同意，再按顺序做：
+
+1. 执行 `scrollless.cmd taxonomy RUN`，读取分类和 `preview_rubric`。再执行 `preview-queue RUN`，领取最多 15 条任务，每条带标题、作者和片头字幕。
+2. 按 `preview_rubric` 逐条判断，保存 UTF-8 JSON 到 `.video-scout/`，每项只含这 4 个字段：`[{"task_id":"…","decision":"PASS_V2","subcategory":"03.01","reason":"一句依据，最多 180 字符"}]`。`decision` 只能是 `PASS_V2`、`SKIPPED`、`NEEDS_MORE_EVIDENCE`。`PASS_V2` 的 `subcategory` 必须是分类里的有效编号，其余填 `null`。`task_id` 原样保留。
+3. 执行 `import-preview RUN FILE REVIEWER` 导入，`REVIEWER` 是你的名称，最多 80 字符。导入报错时按提示修正后重试，不要改 `task_id`。
+4. 重复第 1 到 3 步，直到 `preview-queue` 没有任务，再执行 `prepare RUN`。有待初筛视频时不要用 `resume`，它会去调用 Jev。
 
 ## 整片评审与榜单
 

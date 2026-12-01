@@ -16,7 +16,7 @@ ScrollLess 按你的兴趣筛选 B 站首页推荐和关注流，结合字幕给
 
 - 电脑是 Windows 10/11 的 x64 版本。macOS 和 Linux 暂不支持。
 - 有一个能在这台电脑上执行命令、读写项目文件的 Agent，见[下表](#agent-安装与验证)。只在云端运行的 Agent 只能[手动交接](docs/agent-handoff-v05.md)。
-- 有 B 站账号，以及一个 TypeSafe API Key（第 3 步获取）。
+- 有 B 站账号，以及一个 TypeSafe API Key（第 3 步获取）。TypeSafe 对新用户的开放情况可能变化，暂时拿不到 Key 也能用，见[没有 Jev Key 时](#没有-jev-key-时)。
 - 能联网下载运行组件：初始化会从 nodejs.org、GitHub、PyPI 和 Hugging Face 下载。组件和转写模型体积较大，耗时取决于网速；网络受限时下载可能失败，重新运行同一命令即可继续。
 
 ## 第一次使用
@@ -31,6 +31,12 @@ ScrollLess 按你的兴趣筛选 B 站首页推荐和关注流，结合字幕给
 小样本适合确认流程能跑通，但样本越小，越可能一条都不推荐，空清单是正常结果。想更有机会拿到推荐，可以让 Agent 多筛一些，比如首页 30 条、关注流 10 条。条数越多、需要本机转写的视频越多，耗时越长，可以随时让 Agent 查看进度。
 
 生成的报告保存在 `runs/<运行 ID>/report.md`。
+
+## 没有 Jev Key 时
+
+TypeSafe 可能限制新用户注册或需要排队。没有 Key 时，可以让你的 Agent 自己做片头初筛，其余流程不变。对 Agent 说：「我没有 TypeSafe Key，初筛请你来做。」
+
+和 Jev 相比有两点不同：片头初筛用的是你的 Agent 所用模型的额度，视频标题、作者和前 20 秒字幕会发给你的 Agent 的模型，而不是 TypeSafe；Agent 每次领取最多 15 条，条数多时轮次更多。命令细节见 [Agent 兼容与手动交接](docs/agent-handoff-v05.md)。
 
 ## 语音转写：默认 CPU，可选 GPU
 
