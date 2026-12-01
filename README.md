@@ -12,14 +12,31 @@ ScrollLess 按你的兴趣筛选 B 站首页推荐和关注流，结合字幕给
 >
 > 如果这轮没有合适的视频，清单可以为空。
 
+## 开始前先确认
+
+- 电脑是 Windows 10/11 的 x64 版本。macOS 和 Linux 暂不支持。
+- 有一个能在这台电脑上执行命令、读写项目文件的 Agent，见[下表](#agent-安装与验证)。只在云端运行的 Agent 只能[手动交接](docs/agent-handoff-v05.md)。
+- 有 B 站账号，以及一个 TypeSafe API Key（第 3 步获取）。
+- 能联网下载运行组件：初始化会从 nodejs.org、GitHub、PyPI 和 Hugging Face 下载。组件和转写模型体积较大，耗时取决于网速；网络受限时下载可能失败，重新运行同一命令即可继续。
+
 ## 第一次使用
+
+想省事的话，可以把解压后的项目目录交给 Agent，说「帮我初始化 ScrollLess」，它会完成第 1 步。第 2 步的 B 站授权和第 3 步的 API Key 必须由你本人操作。
 
 1. [下载 Windows x64 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.1/scrollless-v0.6.1-windows-x64.zip)并解压。在解压目录中打开 PowerShell，运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1`。首次初始化会下载运行组件和转写模型。使用 Claude Code 时，在命令末尾加 `-ClaudeCode`。
 2. 在本机终端运行 `.\scrollless-auth.cmd`，按提示授权 B 站。已有有效授权会自动复用，登录凭据只填在本机向导里。向导询问是否额外安装语音转写时，选 No 即可，ScrollLess 已准备本机转写。
-3. 在 TypeSafe 控制台创建 API Key，并在启动 Agent 的环境中设置 `TYPESAFE_API_KEY`。Jev 会用本轮兴趣、视频标题、作者和前 20 秒范围内的短字幕做初筛。通过初筛且有可用字幕的视频，由你的 Agent 结合全文评审。[TypeSafe 快速入门](https://docs.typesafe.ai/introduction/quickstart)
+3. 在 TypeSafe 控制台创建 API Key。要让它长期生效，在 PowerShell 运行 `setx TYPESAFE_API_KEY "你的 Key"`，然后重新打开终端和 Agent，新环境才能读到。Jev 会用本轮兴趣、视频标题、作者和前 20 秒范围内的短字幕做初筛，这些内容会发送到 TypeSafe 的服务（`api.typesafe.ai`）。B 站登录凭据不会发送。通过初筛且有可用字幕的视频，由你的 Agent 结合全文评审。[TypeSafe 快速入门](https://docs.typesafe.ai/introduction/quickstart)
 4. 在同一个项目目录中打开 Agent，按[下表](#agent-安装与验证)加载 ScrollLess。第一次可以直接说「用 ScrollLess 筛一下首页 5 条和关注流 2 条，告诉我哪些值得看、可以从哪里开始看。」
 
+小样本适合确认流程能跑通，但样本越小，越可能一条都不推荐，空清单是正常结果。想更有机会拿到推荐，可以让 Agent 多筛一些，比如首页 30 条、关注流 10 条。条数越多、需要本机转写的视频越多，耗时越长，可以随时让 Agent 查看进度。
+
 生成的报告保存在 `runs/<运行 ID>/report.md`。
+
+## 它不会自动运行
+
+ScrollLess 只在你让 Agent 发起时才运行，不会在后台定时筛选。整片评审由 Agent 完成，所以 Agent 需要在线。如果你的 Agent 支持定时任务，可以让它定期执行同一句话，比如「用 ScrollLess 筛首页 30 条、关注流 10 条」。
+
+需要你偶尔处理的只有两件事：B 站授权失效时重新运行 `.\scrollless-auth.cmd`，以及更换电脑或 Agent 环境后重新设置 `TYPESAFE_API_KEY`。
 
 ## 用一句话设置兴趣
 
@@ -53,6 +70,10 @@ ScrollLess 按你的兴趣筛选 B 站首页推荐和关注流，结合字幕给
 | 其他支持 Agent Skills 的客户端 | 用客户端的目录或 ZIP 导入功能加载同一份技能 | 可用离线自检验证接入 |
 
 自动运行需要 Agent 能在这台 Windows 机器上执行命令并读写项目文件。只在云端运行的 Agent 可以[手动交接](docs/agent-handoff-v05.md)。[客户端验证详情](docs/agent-handoff-v05.md#客户端验证记录)
+
+- 通用 Skill 包只含技能说明，必须和 Windows 包放在同一台电脑上一起使用。
+- Claude Code 用 `-ClaudeCode` 生成的是项目里的一份技能副本。更新项目文件后，重新运行一次初始化命令来刷新它。
+- DSH 在 `workspace-write` 沙箱下曾出现子进程启动报 `EPERM`。遇到时需要放宽它的命令执行权限。
 
 ## 继续筛选
 

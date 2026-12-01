@@ -1,6 +1,8 @@
 # Video Scout V0.4 运行手册
 
-在项目根目录使用 PowerShell。环境和启动命令见 [README](../README.md)。先给本轮选定独立运行 ID，并按用户授权的预算发现。处理中断时对同一 ID 执行 `resume`，再用 `status` 查看状态。
+> **归档文档**：对应 Video Scout v0.4 的旧流程，命令、状态名和运行记录链接可能已不适用于当前版本。当前用法见 [README](../../README.md)。
+
+在项目根目录使用 PowerShell。环境和启动命令见 [README](../../README.md)。先给本轮选定独立运行 ID，并按用户授权的预算发现。处理中断时对同一 ID 执行 `resume`，再用 `status` 查看状态。
 
 | 状态 | 操作 |
 | --- | --- |
@@ -10,7 +12,7 @@
 | `PENDING_GPT_REVIEW` | 在 Codex 桌面从 `review-queue` 领取每批最多 5 条。多分集任务按哈希逐集保存进度，完整阅读后统一提交。 |
 | `NEEDS_EVIDENCE` | 按评审记录核对关键事实和来源。 |
 
-`report RUN` 生成该运行的 `report.md` 和 `audit.json`。终态不足时报告为 `PARTIAL`，证据和评审待办单列。当前版本的使用说明见 [README](../README.md)。
+`report RUN` 生成该运行的 `report.md` 和 `audit.json`。终态不足时报告为 `PARTIAL`，证据和评审待办单列。当前版本的使用说明见 [README](../../README.md)。
 
 数据库路径为 `.video-scout/history.sqlite` 和 `.video-scout/cache/transcripts/evidence-v04.sqlite`。有历史去重、评审进度或未结任务时继续使用这两份库。需要快照时使用 SQLite 在线备份，并对目标库运行 `PRAGMA integrity_check`。全文字幕保留在私有缓存，报告只保存短引文和必要的哈希。
 

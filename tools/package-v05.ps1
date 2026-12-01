@@ -6,7 +6,7 @@ $root = Split-Path -Parent $PSScriptRoot
 if (!$Destination) { $Destination = Join-Path $root 'release' }
 $Destination = [IO.Path]::GetFullPath($Destination)
 New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-$stage = Join-Path ([IO.Path]::GetTempPath()) ('video-scout-package-' + [Guid]::NewGuid().ToString('N'))
+$stage = Join-Path ([IO.Path]::GetTempPath()) ('scrollless-package-' + [Guid]::NewGuid().ToString('N'))
 $windows = Join-Path $stage 'scrollless'
 $skill = Join-Path $stage 'skill/scrollless'
 New-Item -ItemType Directory -Path $windows,$skill -Force | Out-Null
@@ -53,7 +53,7 @@ try {
     $resolvedStage = (Resolve-Path -LiteralPath $stage).ProviderPath
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
     if ($resolvedStage.StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase) -and
-        [IO.Path]::GetFileName($resolvedStage).StartsWith('video-scout-package-')) {
+        [IO.Path]::GetFileName($resolvedStage).StartsWith('scrollless-package-')) {
         Remove-Item -LiteralPath $resolvedStage -Recurse -Force
     }
 }

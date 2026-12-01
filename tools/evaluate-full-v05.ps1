@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $OutputEncoding
 $root = Split-Path -Parent $PSScriptRoot
-$cli = Join-Path $root 'video-scout.cmd'
+$cli = Join-Path $root 'scrollless.cmd'
 $dir = Join-Path $root ".video-scout/evaluation/$Run"
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $log = Join-Path $dir 'full-review.jsonl'

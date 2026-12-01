@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {openPipeline} from './pipeline-v04.mjs';
 
 export async function selfCheck() {
-  const dir = mkdtempSync(join(tmpdir(),'video-scout-check-'));
+  const dir = mkdtempSync(join(tmpdir(),'scrollless-check-'));
   const bvid = 'BV1qVxi68EtY';
   const engine = openPipeline(join(dir,'evidence.sqlite'),join(dir,'history.sqlite'),{
     agent:true,withMcp:async work=>work({call: async()=>({ok:false,code:'FIXTURE_NO_EVIDENCE'})}),

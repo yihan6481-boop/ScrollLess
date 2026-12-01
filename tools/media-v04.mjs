@@ -75,7 +75,7 @@ export async function withIntroMedia(identity, kind, processMedia) {
   const header = await mediaRange(track.mediaUrl, 0, track.last, signal);
   const end = prefixEnd(header.subarray(track.first), track.last);
   const body = end > track.last ? await mediaRange(track.mediaUrl, track.last + 1, end, signal) : Buffer.alloc(0);
-  const dir = await mkdtemp(join(tmpdir(), 'video-scout-v04-'));
+  const dir = await mkdtemp(join(tmpdir(), 'scrollless-media-'));
   try {
     const input = join(dir, 'intro.mp4');
     await writeFile(input, Buffer.concat([header, body]), { flag: 'wx', mode: 0o600 });
@@ -129,7 +129,7 @@ async function transcribeFullAudio(identity, options) {
   const response=await fetch(mediaUrl,{headers,signal,redirect:'manual'});
   if(response.status!==200){await response.body?.cancel();throw fail(`MEDIA_HTTP_${response.status}`);}
   const bytes=await boundedBody(response,32*1024*1024);
-  const dir=await mkdtemp(join(tmpdir(),'video-scout-asr-full-'));
+  const dir=await mkdtemp(join(tmpdir(),'scrollless-asr-full-'));
   try{
     const input=join(dir,'audio.mp4');
     await writeFile(input,bytes,{flag:'wx',mode:0o600});

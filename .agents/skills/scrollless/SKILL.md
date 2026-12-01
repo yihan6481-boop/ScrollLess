@@ -24,12 +24,27 @@ compatibility: 完整流程需要已初始化的 Windows x64 项目、本地命�
 
 | 情况 | 处理 |
 | --- | --- |
-| 找不到 `scrollless.cmd`，或项目没有初始化 | 停下，告诉用户需要先解压并运行 `setup-windows.ps1`，细节见项目根目录 README（若有） |
+| 找不到 `scrollless.cmd` | 项目还没在这台电脑上。问用户是否同意下载：从 GitHub Releases 取 Windows x64 包解压，或克隆 `https://github.com/yihan6481-boop/ScrollLess`。得到同意后再做，之后按下一行初始化 |
+| `doctor` 里 `cpu_asr` 或 `bilibili_mcp` 为 `false`（项目未初始化） | 按下面「自行初始化」处理 |
 | `doctor` 显示 Jev 未配置，或缺 `TYPESAFE_API_KEY` | 停下，告诉用户在启动 Agent 的环境里设置 `TYPESAFE_API_KEY`。不要让用户把 Key 发到对话里 |
-| B 站未授权或授权失效 | 停下，请用户在本机终端运行 `scrollless-auth.cmd`。不要代为输入凭据 |
+| B 站未授权或授权失效（常在 `discover` 时才暴露） | 停下，请用户在本机终端运行 `scrollless-auth.cmd`。不要代为输入凭据。授权完成后用同一 RUN ID 继续 |
 | Agent 不能在这台 Windows 机器上执行命令或读写项目文件 | 说明无法自动运行，改为手动交接，参见 `docs/agent-handoff-v05.md`（若有） |
 
-B 站会话在首次发现候选时才验证，所以授权问题可能在 `discover` 时才暴露。
+### 自行初始化
+
+初始化会下载 Node、Python、faster-whisper 和转写模型，体积较大。先告诉用户要做什么并得到同意，再在项目根目录运行：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
+```
+
+在 Claude Code 中，命令末尾加 `-ClaudeCode`。耗时较长，用足够长的超时，或放到后台运行并检查输出。下载失败时重新运行同一命令。完成后再运行 `scrollless.cmd doctor` 确认。
+
+初始化只能由 Agent 完成到这一步。B 站授权和 `TYPESAFE_API_KEY` 必须由用户本人处理，Agent 不代做，也不让用户在对话里贴 Key。
+
+## 定期运行
+
+用户要求定期筛选，且客户端有定时任务功能时，每次用新的 RUN ID（如 `daily-20261201`），沿用当前兴趣。无人值守时遇到需要用户操作的问题（授权失效、缺 Key、初始化未完成），不要重试，在结果里写明原因和需要用户做的事，然后结束。
 
 ## 设置与修改兴趣
 
