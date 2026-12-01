@@ -50,7 +50,7 @@ export async function withBilibiliMcp(run) {
     import(pathToFileURL(require.resolve('@modelcontextprotocol/sdk/client/index.js')).href),
     import(pathToFileURL(require.resolve('@modelcontextprotocol/sdk/client/stdio.js')).href),
   ]);
-  const client = new Client({ name: 'scrollless', version: '0.6.3' });
+  const client = new Client({ name: 'scrollless', version: '0.6.4' });
   const env = getDefaultEnvironment();
   if (process.platform === 'win32') {
     for (const key of ['LOCALAPPDATA', 'SystemDrive', 'SystemRoot', 'TEMP', 'TMP', 'USERPROFILE']) {
