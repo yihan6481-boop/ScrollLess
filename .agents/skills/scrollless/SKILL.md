@@ -63,7 +63,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
 
 ### Agent 初筛（没有 Jev Key 时）
 
-这条路由当前 Agent 自己判断片头主题，视频标题、作者和字幕会交给 Agent 所用的模型。先得到用户同意，再按顺序做：
+这条路由当前 Agent 自己判断片头主题，视频标题、作者和字幕会交给 Agent 所用的模型，并消耗用户的模型额度。先得到用户同意。用户没有指定条数时，告诉用户这一轮的候选规模，问是否缩小。
+
+**先选模型。** 初筛只判断主题相关性，输入是标题、作者和最多 20 秒字幕，输出是一个决定加一句理由，不需要最强的模型。
+
+- 客户端能给子任务指定模型时（例如子 Agent 的模型参数），用该客户端里价格最低、能稳定输出合格 JSON 的那一档。
+- 不能指定时，开始前告诉用户：建议先切到较低档模型做初筛，整片评审时再换回主力模型，由用户决定。
+- 不要默认用最高档模型。作者用 `gpt-6.2-sol` 初筛 250 条，初筛阶段约用 110 万输入 token，额度消耗很快，数据见 `docs/evaluation-v05.md`。
+- 连续两次 `import-preview` 因格式被拒绝，或用户反映有该看的视频被跳过，再上调一档。
+
+然后按顺序做：
 
 1. 执行 `scrollless.cmd taxonomy RUN`，读取分类和 `preview_rubric`。再执行 `preview-queue RUN`，领取最多 15 条任务，每条带标题、作者和片头字幕。
 2. 按 `preview_rubric` 逐条判断，保存 UTF-8 JSON 到 `.video-scout/`，每项只含这 4 个字段：`[{"task_id":"…","decision":"PASS_V2","subcategory":"03.01","reason":"一句依据，最多 180 字符"}]`。`decision` 只能是 `PASS_V2`、`SKIPPED`、`NEEDS_MORE_EVIDENCE`。`PASS_V2` 的 `subcategory` 必须是分类里的有效编号，其余填 `null`。`task_id` 原样保留。

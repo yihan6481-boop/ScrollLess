@@ -2,12 +2,14 @@
 
 本页记录 v0.5.0 的初筛基线。新版日常初筛使用 Jev，这里的指标对应当次 GPT 评测。
 
+> **用量警告**：这次评测用的是高档模型 `gpt-6.2-sol`，目的是得到质量基线，不是推荐配置，额度消耗很快。没有 Jev Key、让 Agent 自己做初筛时，请用价格低的模型，选择方法见 [README](../README.md#没有-jev-key-时)。
+
 在 PowerShell 7 的独立本地运行记录中，用当时的兴趣配置跑了 250 条。先取首页 200、关注 50，按 BV 去重。命令支持有限次补取，遇到平台错误即停止并保留发现审计。
 
 ```powershell
-.\video-scout.cmd discover v05-release-eval 200 50 250
-.\video-scout.cmd screen v05-release-eval
-.\video-scout.cmd evaluation-preview v05-release-eval
+.\scrollless.cmd discover v05-release-eval 200 50 250
+.\scrollless.cmd screen v05-release-eval
+.\scrollless.cmd evaluation-preview v05-release-eval
 ```
 
 使用 `tools/evaluate-preview-v05.ps1 -Run <ID> -Model <模型 ID>` 跑初筛，脚本会保存 Codex CLI 事件流。整片可先使用 `tools/evaluate-full-compact-v05.ps1`，每批共享评分规则和分类。超出批次材料上限的任务再用 `tools/evaluate-full-v05.ps1` 按区间读取。两种方式都将整片用量记录到同一份单独事件流。使用模型复核时，`tools/evaluate-check-v05.ps1` 可保存复核标签和单独的事件流。跑完后以同一份兴趣配置复核，逐条给 `[{bvid,expected}]`，采用 PASS_V2、SKIPPED 或 UNKNOWN。对证据不足的候选保留 UNKNOWN。复核者优先检查跳过项，区分主题不符和应放行。记录复核方式和使用的证据范围。用同模型复核时，按模型复核一致性解读数字。
