@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { openPipeline } from './pipeline-v04.mjs';
 import { openReviewQueue, reviewScore, verifiedFullPart } from './review-queue-v04.mjs';
@@ -23,6 +24,60 @@ function fixture(t, options) {
     claims:[],version_scope:'',verification_sources:[]};
   return {engine,row,evidence,result,dir};
 }
+
+async function commandFixture(t) {
+  const dir=mkdtempSync(join(tmpdir(),'scrollless-command-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  for(const name of ['docs','prompts','schemas','tools']) {
+    cpSync(new URL(`../${name}/`,import.meta.url),join(dir,name),{recursive:true});
+  }
+  return import(pathToFileURL(join(dir,'tools','pipeline-v04.mjs')).href);
+}
+
+test('preview command keeps the database open through the Jev request and saves its decision',async t=>{
+  const {main,openPipeline}=await commandFixture(t);
+  const engine=openPipeline(undefined,undefined,{withMcp:async work=>work({call:async()=>({ok:false,code:'NO_SUBTITLE'})})});
+  try {
+    engine.seed('preview-command',[meta]);
+    await engine.screen('preview-command');
+  } finally {engine.close();}
+  const previousKey=process.env.TYPESAFE_API_KEY;
+  process.env.TYPESAFE_API_KEY='fixture';
+  t.after(()=>{
+    if(previousKey===undefined)delete process.env.TYPESAFE_API_KEY;
+    else process.env.TYPESAFE_API_KEY=previousKey;
+  });
+  const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify({
+    model:'jev-fixture',answers:{
+      relevance:{type:'choice',choice:'unrelated',probabilities:{unrelated:0.99}},
+      topic:{type:'choice',choice:'no_match',probabilities:{no_match:0.99}},
+    },
+  })));
+  const result=await main(['preview','preview-command','1']);
+  assert.equal(fetch.mock.callCount(),1);
+  assert.equal(result.jev_processed,1);
+  assert.equal((await main(['status','preview-command'])).counts.SKIPPED,1);
+});
+
+test('repair-review-evidence command keeps the database open while replacing held evidence',async t=>{
+  const {main,openPipeline}=await commandFixture(t);
+  const engine=openPipeline(undefined,undefined,{agent:false});
+  let taskId;
+  let replacement;
+  try {
+    const evidence=engine.cache.save('full-original',{bvid,scope:'full',source:'ai_subtitle',language:'zh',
+      cid:100,page:1,duration:24,truncated:false,status:'EVIDENCE_READY',segments:cues});
+    engine.seed('repair-command',[{...meta,pages:[{page:1,cid:100,duration:24,hash:evidence.transcript_hash}]}],true);
+    await engine.prepare('repair-command');
+    taskId=engine.full.list('repair-command')[0].id;
+    engine.cache.holdIdentity(evidence.transcript_hash,'SUBTITLE_SEMANTIC_MISMATCH');
+    replacement=engine.cache.save(JSON.stringify([bvid,1,100,24,'full']),{...evidence,source:'asr'});
+  } finally {engine.close();}
+  const repaired=await main(['repair-review-evidence','repair-command',taskId],{agent:false});
+  assert.equal(repaired.replaced,taskId);
+  assert.equal(repaired.parts[0].hash,replacement.transcript_hash);
+  assert.equal((await main(['status','repair-command'],{agent:false})).counts.PENDING_GPT_REVIEW,1);
+});
 
 test('accepts silence while rejecting truncated, mismatched or invalid full evidence',t=>{
   const {engine,row,evidence}=fixture(t);

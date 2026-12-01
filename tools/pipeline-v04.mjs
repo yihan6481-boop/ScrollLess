@@ -493,7 +493,7 @@ export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
         if(!agent || (arg!==undefined && (!/^\d+$/.test(arg)||!Number.isSafeInteger(limit)||limit<1))) {
           throw new Error('INVALID_JEV_PREVIEW_LIMIT');
         }
-        return engine.previewWithJev(runId,ctrl.signal,limit);
+        return await engine.previewWithJev(runId,ctrl.signal,limit);
       }
       case 'preview-queue': return engine.agentPreview(runId);
       case 'import-preview': return engine.importAgentPreview(runId,read(arg),extra);
@@ -559,7 +559,7 @@ export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
         engine.cache.holdIdentity(part.hash,reason);
         return {task_id:task.id,page:part.page,state:'SUBTITLE_IDENTITY_HOLD'};
       }
-      case 'repair-review-evidence': return engine.repairReviewEvidence(runId,arg);
+      case 'repair-review-evidence': return await engine.repairReviewEvidence(runId,arg);
       case 'import-review': {
         const batch=read(arg);
         if(!Array.isArray(batch)||batch.length<1||batch.length>fullReviewBatchSize||
