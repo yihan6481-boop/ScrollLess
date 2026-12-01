@@ -162,9 +162,9 @@ test('routes a GPT topic rejection before scoring and saves a confirmed correcti
   engine.seed('topic-correction',[row],true);
   await engine.prepare('topic-correction');
   const [related]=engine.full.list('topic-correction');
-  assert.match(engine.full.packet(related.id).taxonomy,/04\.09/);
-  engine.full.import(related.id,{...result,v2_subcategory:'04.09'},'reviewer');
-  assert.equal(engine.report('topic-correction').recommended[0].data.subcategory,'04.09');
+  assert.match(engine.full.packet(related.id).taxonomy,/04\.01/);
+  engine.full.import(related.id,{...result,v2_subcategory:'04.01'},'reviewer');
+  assert.equal(engine.report('topic-correction').recommended[0].data.subcategory,'04.01');
 });
 
 test('rechecks only the old full evidence holds and leaves existing reviews untouched', async t => {
