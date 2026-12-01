@@ -86,7 +86,7 @@ test('legacy topic skips can be revisited with the new interest example', t => {
   const dir=mkdtempSync(join(tmpdir(),'scout-agent-legacy-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const cache=join(dir,'evidence.db'), history=join(dir,'history.db');
-  const legacy=openPipeline(cache,history);
+  const legacy=openPipeline(cache,history,{agent:false});
   legacy.seed('legacy',[candidate]);
   legacy.close();
   const db=new DatabaseSync(cache);

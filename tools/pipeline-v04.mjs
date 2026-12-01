@@ -9,10 +9,7 @@ import { editInterests, listInterests, readInterestInput } from './interests-v05
 import { runJevPreview } from './jev-preview-v05.mjs';
 import { getEvidence, heldFullEvidence } from './evidence-v04.mjs';
 import { withBilibiliMcp } from './mcp-stdio-v04.mjs';
-import { createPreviewClassifier, loadPreviewRouting, previewPromptVersion } from './ollama-preview-v04.mjs';
-import { openQwenPreviewStore } from './qwen-preview-store-v04.mjs';
-import { claimPreviewAdjudication, importPreviewAdjudication, sampleSkippedPreview } from './preview-adjudication-v04.mjs';
-import { digest, openReviewQueue, routing, verifiedFullPart } from './review-queue-v04.mjs';
+import { digest, fullReviewBatchSize, openReviewQueue, verifiedFullPart } from './review-queue-v04.mjs';
 import { withGpuLease } from './gpu-v04.mjs';
 import { openHistory, privateDb } from './history.mjs';
 import { activeSubcategories } from './whole-video.mjs';
@@ -20,24 +17,21 @@ import { readTaxonomy as currentTaxonomy, readLegacyTaxonomy, legacyTaxonomyHash
 
 const root = fileURLToPath(new URL('../',import.meta.url));
 const cachePath = join(root,'.video-scout','cache','transcripts','evidence-v04.sqlite');
-const localEndpoint = () => process.env.VIDEO_SCOUT_OLLAMA_ENDPOINT ?? routing.ollama.endpoint;
 const read = x => JSON.parse(readFileSync(x,'utf8').replace(/^\uFEFF/,''));
 const safe = x => String(x??'').replace(/[\r\n<>|]/g,' ').replace(/[[\]]/g,'');
 const claimKey = x => x.normalize('NFKC').toLowerCase().replace(/\s/g,'');
 const terminal = new Set(['SKIPPED','HISTORY_EXCLUDED','FULL_READ','REJECTED']);
-const introWork = new Set(['DISCOVERED', 'INTRO_EVIDENCE_PENDING', 'QWEN_PAUSED']);
+const introWork = new Set(['DISCOVERED', 'INTRO_EVIDENCE_PENDING']);
 const fullWork = new Set(['FULL_EVIDENCE_PENDING', 'FULL_EVIDENCE_UNAVAILABLE']);
-const previewWait = new Set(['PENDING_GPT_PREVIEW_ADJUDICATION', 'PREVIEW_ADJUDICATING']);
 const evidenceWait = new Set(['INTRO_EVIDENCE_PENDING','FULL_EVIDENCE_PENDING','FULL_EVIDENCE_UNAVAILABLE',
   'NEEDS_EVIDENCE','EVIDENCE_PENDING','NEEDS_MORE_EVIDENCE','SUBTITLE_IDENTITY_HOLD']);
-const failures = new Set(['QWEN_FAILED', 'QWEN_NEEDS_REPAIR']);
 const evidenceAttempts = 2;
 const temporaryErrors = new Set(['INTERRUPTED','MCP_EVIDENCE_REQUEST_FAILED','BILIBILI_API_ERROR',
-  'RESOURCE_LIMIT','MEDIA_TIMEOUT','GPU_LEASE_BUSY','GPU_BUSY_WITH_OLLAMA','OLLAMA_GPU_STATUS_UNKNOWN']);
+  'RESOURCE_LIMIT','MEDIA_TIMEOUT','GPU_LEASE_BUSY']);
 const temporaryEvidence = code => temporaryErrors.has(code) || /^(?:MEDIA_HTTP|MEDIA_RANGE_REFUSED|PLAYBACK_HTTP)_(?:429|5\d\d)$/.test(code);
 
-export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withBilibiliMcp,fetchImpl=globalThis.fetch,agent=false,readTaxonomy=currentTaxonomy}={}) {
-  const cache=openEvidenceCache(path), preview=openQwenPreviewStore(path), full=openReviewQueue(path);
+export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withBilibiliMcp,fetchImpl=globalThis.fetch,agent=true,readTaxonomy=currentTaxonomy}={}) {
+  const cache=openEvidenceCache(path), full=openReviewQueue(path);
   const db=new DatabaseSync(path);
   db.exec(`PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS v04_candidates(
     run_id TEXT,bvid TEXT,state TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(run_id,bvid));
@@ -163,16 +157,6 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
     } finally {history.db.close();}
     return status(runId);
   }
-  function applyPreview(row, result) {
-    const decision = result.classification?.decision;
-    const state = decision === 'PASS_V2' ? 'FULL_EVIDENCE_PENDING' :
-      decision === 'NEEDS_REVIEW' ? 'PENDING_GPT_PREVIEW_ADJUDICATION' :
-      decision === 'SKIPPED' ? 'SKIPPED' :
-      result.state === 'EVIDENCE_PENDING' ? 'INTRO_EVIDENCE_PENDING' : result.state;
-    save(row,state,{subcategory:result.classification?.subcategory,adjudication_id:result.adjudication_task_id,
-      preview_id:result.task_id??row.data.preview_id,error:result.error_code??null});
-    if(state!=='QWEN_PAUSED')cache.release(dependency(row,'intro'));
-  }
   function synchronize(runId) {
     for(const row of rows(runId)){
       let review=row.data.review_id ? full.get(row.data.review_id) : fullWork.has(row.state) ? full.find(runId,row.bvid) : null;
@@ -192,17 +176,6 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
         cache.release(dependency(row,'full'));
         continue;
       }
-      if(introWork.has(row.state) || agent && failures.has(row.state)){
-        const finished=preview.completedPreview(runId,row.bvid,row.data.intro_recovery ? previewPromptVersion : null);
-        if(finished) applyPreview(row,{...finished.payload,task_id:finished.task_id,state:finished.state});
-      }
-      // An old adjudication can advance a candidate once. It cannot reset a subsequent evidence failure.
-      if(!row.data.agent_decision&&(row.state==='SKIPPED'||previewWait.has(row.state))&&(row.data.adjudication_id||row.data.preview_id)){
-        const id=row.data.adjudication_id??'adjudication-'+row.data.preview_id;
-        const task=preview.getTask(id);
-        if(task&&row.state!==task.state)save(row,task.state,{adjudication_id:id,
-          subcategory:task.payload.adjudication?.subcategory,error:null});
-      }
     }
   }
   function status(runId) {
@@ -213,8 +186,8 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
     const complete=data.length>0&&!sourceAudit(runId)?.error&&data.every(x=>terminal.has(x.state));
     const summary={finished:countStates(terminal),filtered:(counts.SKIPPED??0)+(counts.REJECTED??0),
       unprocessed:counts.DISCOVERED??0,
-      needs_evidence:countStates(evidenceWait),pending_gpt_preview:countStates(previewWait)+(counts.PENDING_AGENT_PREVIEW??0),
-      pending_gpt_review:counts.PENDING_GPT_REVIEW??0,paused:counts.QWEN_PAUSED??0,failed:countStates(failures)};
+      needs_evidence:countStates(evidenceWait),pending_gpt_preview:counts.PENDING_AGENT_PREVIEW??0,
+      pending_gpt_review:counts.PENDING_GPT_REVIEW??0};
     return {run_id:runId,total:data.length,counts,complete,outcome:complete?'COMPLETE':'PARTIAL',summary,source_audit:sourceAudit(runId),
       taxonomy_hash:classification(runId)?.hash,
       candidates:data.map(({bvid,state,data})=>({bvid,state,error:data.error,evidence_failure:data.evidence_failure,
@@ -232,13 +205,12 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       synchronize(runId);
       classification(runId,true);
       const waiting = rows(runId).filter(row => introWork.has(row.state) ||
-        failures.has(row.state) || previewWait.has(row.state) || row.state==='EVIDENCE_PENDING' ||
+        row.state==='EVIDENCE_PENDING' ||
         row.state==='NEEDS_MORE_EVIDENCE' && !row.data.review_id && !row.data.agent_decision);
       const online = [];
       for(const row of waiting) {
         if(signal?.aborted)break;
-        const previous=row.data.preview_id && preview.getTask(row.data.preview_id);
-        const evidence=cache.read(row.data.intro_hash??previous?.payload.transcript_hash??'');
+        const evidence=cache.read(row.data.intro_hash??'');
         if(evidence?.status==='EVIDENCE_READY' && !evidence.truncated)queueAgentPreview(row,evidence);
         else if(canAcquire(row,'intro',1))online.push(row);
         else queueAgentPreview(row,null,row.data.error);
@@ -307,117 +279,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
     return withRunLease(runId,()=>runJevPreview({classification,agentPreview,importAgentPreview,status},
       runId,{fetchImpl,signal,limit}));
   }
-  async function screen(runId, signal, recoverTopics=false) {
-    if(agent)return screenAgent(runId,signal);
-    return withRunLease(runId,async()=>{
-      synchronize(runId);
-      if(recoverTopics) {
-        for(const row of rows(runId)) {
-          if(row.state==='SKIPPED'&&row.data.intro_recovery) {
-            const prior=preview.getTask(row.data.preview_id??'');
-            if(prior?.payload.prompt_version&&prior.payload.prompt_version!==previewPromptVersion) {
-              const introHash=prior.payload.transcript_hash;
-              if(introHash&&!cache.read(introHash))continue;
-              if(introHash)cache.pin(dependency(row,'intro'),introHash);
-              save(row,'QWEN_PAUSED',{intro_hash:introHash,preview_id:null,error:null});
-            }
-            continue;
-          }
-          if(!previewWait.has(row.state)&&!evidenceWait.has(row.state))continue;
-          const prior=row.data.preview_id&&preview.getTask(row.data.preview_id);
-          if(row.state==='NEEDS_MORE_EVIDENCE'||
-              ((previewWait.has(row.state)||row.state==='EVIDENCE_PENDING')&&
-                prior?.payload.classification?.decision==='NEEDS_REVIEW')) {
-            const metadataOnly=row.state==='EVIDENCE_PENDING';
-            const introHash=row.data.intro_hash??prior?.payload.transcript_hash??null;
-            const evidence=metadataOnly ? null : cache.read(introHash??'');
-            if(!metadataOnly&&!evidence)continue;
-            if(evidence)cache.pin(dependency(row,'intro'),introHash);
-            save(row,'QWEN_PAUSED',{intro_recovery:'LEGACY_UNUSABLE_TEXT',intro_hash:evidence?.transcript_hash??null,
-              preview_id:null,adjudication_id:null,error:null,evidence_failure:null});
-          } else if(row.state==='INTRO_EVIDENCE_PENDING'&&!row.data.intro_recovery) {
-            const failure=row.data.evidence_failure;
-            if(failure?.media_error||!['EVIDENCE_EMPTY','EVIDENCE_GAP'].includes(failure?.code))continue;
-            const empty=failure.code==='EVIDENCE_EMPTY';
-            save(row,empty?'QWEN_PAUSED':'INTRO_EVIDENCE_PENDING',{
-              intro_recovery:empty?'LEGACY_INTRO_EMPTY':'LEGACY_INTRO_GAP',error:null,evidence_failure:null,
-            });
-          }
-        }
-      }
-      const classify=createPreviewClassifier({store:preview,fetchImpl,routing:{...loadPreviewRouting(),endpoint:localEndpoint()}});
-      let paused = false;
-      async function classifyRow(row,evidence) {
-        const result=await classify({bvid:row.bvid,page:1,title:row.data.title,metadata:{author:row.data.author},
-          evidence,legacyIntroReason:row.data.intro_recovery,runId},signal);
-        applyPreview(row,result);
-        if(result.state==='EVIDENCE_PENDING') {
-          save(row,row.state,{intro_hash:null,preview_id:null,error:result.error_code??'INTRO_EVIDENCE_UNUSABLE',
-            evidence_failure:{stage:'intro',page:1,attempts:evidenceAttempts,code:'INTRO_EVIDENCE_UNUSABLE',retryable:false}});
-        }
-        paused=['GPU_LEASE_BUSY','QWEN_CIRCUIT_OPEN','GPU_OOM'].includes(result.error_code);
-      }
-      const online=[];
-      for(const row of rows(runId).filter(r=>introWork.has(r.state)&&(!recoverTopics||r.data.intro_recovery))){
-        if(signal?.aborted||paused)break;
-        const previous=row.data.preview_id&&preview.getTask(row.data.preview_id);
-        const checkpoint=row.data.evidence_failure;
-        const evidence=cache.read(row.data.intro_hash??previous?.payload.transcript_hash??'')??
-          (checkpoint?.code==='INTERRUPTED'&&checkpoint.started_at!=null ?
-            cache.findAcquiredSince(row.bvid,1,'intro',checkpoint.started_at) : null);
-        if(evidence){
-          cache.pin(dependency(row,'intro'),evidence.transcript_hash);
-          save(row,'QWEN_PAUSED',{intro_hash:evidence.transcript_hash,error:null,evidence_failure:null});
-          await classifyRow(row,evidence);
-        }
-        else if(row.state==='QWEN_PAUSED'&&row.data.intro_recovery&&!row.data.intro_hash)await classifyRow(row,null);
-        else if(canAcquire(row,'intro',1))online.push(row);
-      }
-      if(online.length&&!paused&&!signal?.aborted)await withMcp(async mcp=>{
-        for(const row of online){
-          if(signal?.aborted||paused)break;
-          beginEvidence(row,'intro',1,'INTRO_EVIDENCE_PENDING');
-          const recoverGap=row.data.intro_recovery==='LEGACY_INTRO_GAP';
-          const evidence=await getEvidence(row.bvid,1,'intro',{mcp,cache,introAsr:!recoverGap});
-          if(recoverGap&&evidence.error_code==='SUBTITLE_UNAVAILABLE') {
-            save(row,'QWEN_PAUSED',{intro_hash:null,error:null,evidence_failure:null});
-            if(!signal?.aborted)await classifyRow(row,null);
-            continue;
-          }
-          if(evidence.status!=='EVIDENCE_READY'){
-            evidenceFailed(row,'INTRO_EVIDENCE_PENDING',evidence);
-            if(['GPU_LEASE_BUSY','GPU_BUSY_WITH_OLLAMA','OLLAMA_GPU_STATUS_UNKNOWN'].includes(evidence.media_error))break;
-            continue;
-          }
-          cache.pin(dependency(row,'intro'),evidence.transcript_hash);
-          save(row,'QWEN_PAUSED',{intro_hash:evidence.transcript_hash,error:null,evidence_failure:null});
-          if(!signal?.aborted)await classifyRow(row,evidence);
-        }
-      });
-      return status(runId);
-    });
-  }
-  async function retryInvalidPreview(runId,signal) {
-    return withRunLease(runId,async()=>{
-      synchronize(runId);
-      const classify=createPreviewClassifier({store:preview,fetchImpl,routing:{...loadPreviewRouting(),endpoint:localEndpoint()}});
-      for(const row of rows(runId).filter(r=>failures.has(r.state)&&r.data.error==='INVALID_OUTPUT')){
-        if(signal?.aborted)break;
-        const previous=preview.getTask(row.data.preview_id);
-        if(!previous || previous.payload.prompt_version===previewPromptVersion)continue;
-        const hash=previous.payload.transcript_hash;
-        const evidence=cache.read(hash??'');
-        if(!evidence&&(hash!==null||!row.data.intro_recovery))continue;
-        const result=await classify({bvid:row.bvid,page:1,title:row.data.title,metadata:{author:row.data.author},
-          evidence,legacyIntroReason:row.data.intro_recovery,runId},signal);
-        if(result.state==='QWEN_PAUSED')break;
-        if(!result.task_id || result.state==='EVIDENCE_PENDING')continue;
-        applyPreview(row,result);
-        cache.release(previous.task_id);
-      }
-      return status(runId);
-    });
-  }
+  const screen = screenAgent;
   function enqueue(row,pages) {
     const task=full.enqueue({runId:row.run_id,bvid:row.bvid,title:row.data.title,subcategory:row.data.subcategory,pages,stats:row.data.stats,classification:agent?classification(row.run_id):null});
     save(row,task.state,{review_id:task.id,error:null,evidence_failure:null});
@@ -450,11 +312,11 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       return {task_id:successor.id,replaced:id,parts:replacements};
     });
   }
-  async function prepare(runId,signal,recoveredTopicsOnly=false,recheckFull=false) {
+  async function prepare(runId,signal,recheckFull=false) {
     return withRunLease(runId,async()=>{
       synchronize(runId);
       const online=[];
-      for(const row of rows(runId).filter(r=>fullWork.has(r.state)&&(!recoveredTopicsOnly||r.data.intro_recovery))){
+      for(const row of rows(runId).filter(r=>fullWork.has(r.state))){
         if(signal?.aborted)break;
         if (recheckFull) {
           const failure = row.data.evidence_failure;
@@ -542,7 +404,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
             save(row,'FULL_EVIDENCE_PENDING',{full_parts:parts,error:null,evidence_failure:null});
           }
           if(parts.length===pages.length)enqueue(row,parts);
-          if(['GPU_LEASE_BUSY','GPU_BUSY_WITH_OLLAMA','OLLAMA_GPU_STATUS_UNKNOWN'].includes(row.data.evidence_failure?.media_error))break;
+          if(['GPU_LEASE_BUSY'].includes(row.data.evidence_failure?.media_error))break;
         }
       });
       return status(runId);
@@ -606,10 +468,10 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       return {...current,recommended};
     }finally{history.db.close();}
   }
-  return {seed,screen,previewWithJev,agentPreview,importAgentPreview,classification,setRunTaxonomy,evaluationPreview,recordFeedback,retryInvalidPreview,prepare,repairReviewEvidence,status,report,preview,full,cache,close(){db.close();preview.close();full.close();cache.close();}};
+  return {seed,screen,previewWithJev,agentPreview,importAgentPreview,classification,setRunTaxonomy,evaluationPreview,recordFeedback,prepare,repairReviewEvidence,status,report,full,cache,close(){db.close();full.close();cache.close();}};
 }
 
-export async function main([action,runId,arg,extra,reason], {agent=false}={}) {
+export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
   if(typeof runId!=='string'||!/^[\w-]{1,80}$/.test(runId))throw new Error('RUN_ID_REQUIRED');
   const engine=openPipeline(undefined,undefined,{agent});
   const ctrl=new AbortController();
@@ -635,9 +497,8 @@ export async function main([action,runId,arg,extra,reason], {agent=false}={}) {
       }
       case 'preview-queue': return engine.agentPreview(runId);
       case 'import-preview': return engine.importAgentPreview(runId,read(arg),extra);
-      case 'doctor': if(agent)return {node:process.version,backend:'agent',preview_backend:'jev',
+      case 'doctor': return {node:process.version,backend:'agent',preview_backend:'jev',
         jev_configured:!!process.env.TYPESAFE_API_KEY?.trim(),taxonomy:taxonomySnapshot(currentTaxonomy()).hash};
-        return {node:process.version,backend:routing.codex.backend,previewEndpoint:localEndpoint()};
       case 'discover': {
         if(!/^\d+$/.test(arg??'')||!/^\d+$/.test(extra??''))throw new Error('EXPLICIT_HOME_AND_FOLLOWING_LIMITS_REQUIRED');
         const existing=engine.status(runId);
@@ -650,12 +511,9 @@ export async function main([action,runId,arg,extra,reason], {agent=false}={}) {
       case 'seed-history': return engine.seed(runId,read(arg),true);
       case 'status': return engine.status(runId);
       case 'screen': return await engine.screen(runId,ctrl.signal);
-      case 'recover-preview-topics': return await engine.screen(runId,ctrl.signal,true);
-      case 'retry-preview-invalid': return await engine.retryInvalidPreview(runId,ctrl.signal);
       case 'prepare':
       case 'prepare-full': return await engine.prepare(runId,ctrl.signal);
-      case 'prepare-recovered-topics': return await engine.prepare(runId,ctrl.signal,true);
-      case 'recheck-full-evidence': return await engine.prepare(runId,ctrl.signal,false,true);
+      case 'recheck-full-evidence': return await engine.prepare(runId,ctrl.signal,true);
       case 'resume': {
         const current=engine.status(runId);
         const updated=agent||current.candidates.some(x=>introWork.has(x.state))
@@ -665,7 +523,7 @@ export async function main([action,runId,arg,extra,reason], {agent=false}={}) {
       }
       case 'review-batch': return packReviewBatch(engine.full,runId);
       case 'review-queue': return engine.full.list(runId).filter(x=>x.state==='PENDING_GPT_REVIEW'&&!engine.full.heldPages(x).length)
-        .slice(0,routing.codex.routes.gpt_full_review.batch_size)
+        .slice(0,fullReviewBatchSize)
         .map(x=>agent?{task_id:x.id,bvid:x.bvid,title:x.input.title,parts:x.input.parts.length}:engine.full.packet(x.id));
       case 'read-review': {
         const task=engine.full.get(arg);
@@ -704,35 +562,16 @@ export async function main([action,runId,arg,extra,reason], {agent=false}={}) {
       case 'repair-review-evidence': return engine.repairReviewEvidence(runId,arg);
       case 'import-review': {
         const batch=read(arg);
-        if(!Array.isArray(batch)||batch.length<1||batch.length>routing.codex.routes.gpt_full_review.batch_size||
+        if(!Array.isArray(batch)||batch.length<1||batch.length>fullReviewBatchSize||
           batch.some(x=>engine.full.get(x.task_id)?.run_id!==runId))throw new Error('INVALID_REVIEW_BATCH');
         return batch.map(x=>engine.full.import(x.task_id,x.result,extra));
       }
-      case 'sample-skipped': {
-        const plan=sampleSkippedPreview(engine.preview.screened(runId),{count:Number(arg),seed:extra});
-        return {population:plan.population,ids:engine.preview.enqueueSkipAudit(plan.selected)};
-      }
-      case 'preview-adjudication-queue': {
-        const old=engine.preview.adjudicationBatch(arg);
-        const pending=old?.tasks??engine.preview.pending('gpt_preview_adjudication')
-          .filter(x=>x.payload.run_id===runId&&x.state==='PENDING_GPT_PREVIEW_ADJUDICATION')
-          .slice(0,routing.codex.routes.gpt_preview_adjudication.batch_size);
-        if(pending.some(x=>x.payload.run_id!==runId))throw new Error('ADJUDICATION_RUN_MISMATCH');
-        return pending.length?claimPreviewAdjudication(engine.preview,engine.cache,{batchId:arg,reviewer:extra,ids:pending.map(x=>x.task_id)}):[];
-      }
-      case 'import-preview-adjudication': {
-        const output=read(arg);
-        if(!engine.preview.adjudicationBatch(output.batch_id)?.tasks.every(x=>x.payload.run_id===runId))throw new Error('ADJUDICATION_RUN_MISMATCH');
-        const result=importPreviewAdjudication(engine.preview,engine.cache,output);
-        return {...result,run:engine.status(runId)};
-      }
       case 'cleanup': return engine.cache.cleanup();
-      case 'incident': return engine.preview.pending('gpt_qwen_diagnosis');
       case 'report': {
         const report=engine.report(runId);
         const dir=join(root,'runs',runId);
         mkdirSync(dir,{recursive:true});
-        const {finished,filtered,unprocessed,needs_evidence,pending_gpt_preview,pending_gpt_review,paused,failed}=report.summary;
+        const {finished,filtered,unprocessed,needs_evidence,pending_gpt_preview,pending_gpt_review}=report.summary;
         const recommendations=['## 整片推荐','',
           ...(report.recommended.length ? report.recommended.flatMap(({bvid,title,output})=>{
             const url='https://www.bilibili.com/video/'+bvid+'/';
@@ -744,21 +583,20 @@ export async function main([action,runId,arg,extra,reason], {agent=false}={}) {
         ];
         const coverage=['## 本轮覆盖','',
           `- 已处理 ${finished}/${report.total}，其中已跳过或淘汰 ${filtered}`,
-          `- 未开始 ${unprocessed}，待补证据 ${needs_evidence}，暂停 ${paused}，技术失败 ${failed}`,
-          `- 待 ${agent?'Jev':'Agent'} 片头初筛 ${pending_gpt_preview}，待 Agent 全文精读 ${pending_gpt_review}`,'',
+          `- 未开始 ${unprocessed}，待补证据 ${needs_evidence}`,
+          `- 待 Jev 片头初筛 ${pending_gpt_preview}，待 Agent 全文精读 ${pending_gpt_review}`,'',
           ...(report.source_audit?[
             `- 发现 首页 ${report.source_audit.home?.received??'未知'}/${report.source_audit.home?.requested??'未知'}，关注 ${report.source_audit.following?.received??'未知'}/${report.source_audit.following?.requested??'未知'}`,
             ...(report.source_audit.error?['- 发现失败 '+safe(report.source_audit.error.code)]:[]),'']:[]),
           ...Object.entries(report.counts).map(([state,count])=>'- '+state+' '+count),
         ];
-        const sections=agent ? [...recommendations,'',...coverage] : [...coverage,'',...recommendations];
-        const markdown=[agent?'# ScrollLess':'# Video Scout V0.4','',report.outcome,'',...sections].join('\n')+'\n';
+        const markdown=['# ScrollLess','',report.outcome,'',...recommendations,'',...coverage].join('\n')+'\n';
         writeFileSync(join(dir,'report.md'),markdown);
         writeFileSync(join(dir,'audit.json'),JSON.stringify(report,null,2)+'\n');
         return {file:join(dir,'report.md'),complete:report.complete,outcome:report.outcome,summary:report.summary,
           recommended:report.recommended.length};
       }
-      default: throw new Error(agent?'UNKNOWN_AGENT_COMMAND':'UNKNOWN_V04_COMMAND');
+      default: throw new Error('UNKNOWN_COMMAND');
     }
   }finally{process.removeListener('SIGINT',abort);engine.close();}
 }

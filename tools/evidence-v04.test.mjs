@@ -119,7 +119,6 @@ test('serializes cooperative GPU callers and releases the lease after a failure'
 
 test('a forbidden CDN response leaves the evidence pending without retrying the media', async context => {
   const fetchMedia = context.mock.method(globalThis, 'fetch', async url => {
-    if (String(url).endsWith('/api/ps')) return Response.json({ models: [] });
     if (String(url).startsWith('https://api.bilibili.com/')) {
       return Response.json({ code: 0, data: { dash: { audio: [{
         mimeType: 'audio/mp4', codecs: 'mp4a', bandwidth: 200,
@@ -138,12 +137,5 @@ test('a forbidden CDN response leaves the evidence pending without retrying the 
   assert.equal(result.status, 'EVIDENCE_PENDING');
   assert.equal(result.error_code, 'INTRO_ASR_UNAVAILABLE');
   assert.equal(result.media_error, 'MEDIA_RANGE_REFUSED_403');
-  assert.equal(fetchMedia.mock.callCount(), 3);
-  fetchMedia.mock.mockImplementation(async url => {
-    assert.match(String(url), /\/api\/ps$/);
-    return Response.json({ models: [{ name: 'busy' }] });
-  });
-  const busy = await getEvidence(part.bvid, 1, 'intro', { mcp });
-  assert.equal(busy.media_error, 'GPU_BUSY_WITH_OLLAMA');
-  assert.equal(fetchMedia.mock.callCount(), 4);
+  assert.equal(fetchMedia.mock.callCount(), 2);
 });

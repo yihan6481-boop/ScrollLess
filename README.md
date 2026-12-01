@@ -32,6 +32,12 @@ ScrollLess 按你的兴趣筛选 B 站首页推荐和关注流，结合字幕给
 
 生成的报告保存在 `runs/<运行 ID>/report.md`。
 
+## 语音转写：默认 CPU，可选 GPU
+
+视频没有可用字幕时，ScrollLess 会在本机转写音频。默认使用 CPU，初始化时已经准备好，不需要显卡。
+
+有 NVIDIA 显卡、想更快的话，可以在启动 Agent 的环境里设置 `SCROLLLESS_ASR=gpu`（例如 `setx SCROLLLESS_ASR gpu`，然后重新打开终端和 Agent）。GPU 模式依赖 B 站 MCP 在用户目录 `.bilibili-mcp\asr` 里的 GPU 转写环境，本项目的初始化不会安装它。运行 `.\scrollless.cmd doctor`，看到 `asr_device` 为 `gpu` 且 `gpu_asr` 为 `true`，说明可用。
+
 ## 它不会自动运行
 
 ScrollLess 只在你让 Agent 发起时才运行，不会在后台定时筛选。整片评审由 Agent 完成，所以 Agent 需要在线。如果你的 Agent 支持定时任务，可以让它定期执行同一句话，比如「用 ScrollLess 筛首页 30 条、关注流 10 条」。

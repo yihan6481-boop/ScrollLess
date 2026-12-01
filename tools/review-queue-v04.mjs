@@ -12,7 +12,7 @@ export const digest = value => createHash('sha256').update(JSON.stringify(value)
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 export const rubric = read('../prompts/full-review-v04.md');
 export const reviewSchema = JSON.parse(read('../schemas/review-v04.schema.json'));
-export const routing = JSON.parse(read('../config/model-routing-v04.json'));
+export const fullReviewBatchSize = 5;
 export const dimensions = ['content_value','depth_concreteness','credibility','practical_gain','watchability'];
 const taxonomy = readLegacyTaxonomy();
 const taxonomyHash = digest(taxonomy);
@@ -159,7 +159,7 @@ export function openReviewQueue(path = privatePath) {
     const input = originalInput ? {...originalInput,parts} : {
       title,subcategory,parts,stats:{favorite:stats?.favorite,like:stats?.like},taxonomyHash:snapshot?.hash ?? taxonomyHash,
       ...(snapshot ? {classification:snapshot} : {}),
-      rubricHash:digest([rubric,reviewSchema]),backend:snapshot?'agent_handoff':routing.codex.backend,
+      rubricHash:digest([rubric,reviewSchema]),backend:snapshot?'agent_handoff':'desktop_handoff',
     };
     const id = 'full-' + digest([runId,bvid,input.title,input.subcategory,input.parts,input.taxonomyHash,input.rubricHash]);
     const existing = get(id);

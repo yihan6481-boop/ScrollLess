@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { gpuAsrSelected } from './gpu-v04.mjs';
 import { localFfmpeg, prefixEnd } from './media-prefix.mjs';
 
 const exec = promisify(execFile);
@@ -93,9 +94,17 @@ export async function cpuAsrReady() {
     access(join(runtime,file)).then(()=>true,()=>false))).then(files=>files.every(Boolean));
 }
 
+const gpuInstall = join(homedir(), '.bilibili-mcp', 'asr');
+
+export async function gpuAsrReady() {
+  return Promise.all([join('venv','Scripts','python.exe'), join('models','model.bin')].map(file =>
+    access(join(gpuInstall, file)).then(()=>true,()=>false))).then(files=>files.every(Boolean));
+}
+
 async function transcribeAudio({input,dir,bytes}, duration, {probeEmptyAsr = false} = {}) {
-    const cpu = process.env.VIDEO_SCOUT_CPU_ASR === '1';
+    const cpu = !gpuAsrSelected();
     if (cpu && !await cpuAsrReady()) throw fail('CPU_ASR_REQUIRES_SETUP');
+    if (!cpu && !await gpuAsrReady()) throw fail('GPU_ASR_REQUIRES_SETUP');
     const wav = cpu ? input : join(dir, 'speech.wav');
     if (!cpu) await exec(await localFfmpeg(), ['-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file',
       '-i', input, '-map', '0:a:0', '-t', String(duration), '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav],

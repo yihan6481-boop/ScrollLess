@@ -16,20 +16,5 @@ export async function withGpuLease(useGpu, path = privateDir + 'gpu-v04.sqlite')
   }
 }
 
-export function withWhisperGpu(useGpu) {
-  return withGpuLease(async () => {
-    let response;
-    try {
-      response = await fetch('http://127.0.0.1:11434/api/ps', { signal: AbortSignal.timeout(3000), redirect: 'error' });
-    } catch (error) {
-      if (error.cause?.code === 'ECONNREFUSED') return useGpu();
-      throw Object.assign(new Error('OLLAMA_GPU_STATUS_UNKNOWN'), { diagnostic: 'OLLAMA_GPU_STATUS_UNKNOWN' });
-    }
-    if (!response.ok) throw Object.assign(new Error('OLLAMA_GPU_STATUS_UNKNOWN'), { diagnostic: 'OLLAMA_GPU_STATUS_UNKNOWN' });
-    const { models } = await response.json();
-    if (!Array.isArray(models) || models.length) {
-      throw Object.assign(new Error('GPU_BUSY_WITH_OLLAMA'), { diagnostic: 'GPU_BUSY_WITH_OLLAMA' });
-    }
-    return useGpu();
-  });
-}
+// Speech recognition runs on the CPU unless the user opts in with SCROLLLESS_ASR=gpu.
+export const gpuAsrSelected = () => process.env.SCROLLLESS_ASR === 'gpu';

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { openPipeline } from './pipeline-v04.mjs';
-import { freezeExperiment, compareExperiment } from './ab-full-v04.mjs';
 import { openReviewQueue, reviewScore, verifiedFullPart } from './review-queue-v04.mjs';
 
 const bvid='BV1qVxi68EtY';
@@ -13,7 +12,7 @@ const cues=[{start:0,end:12,text:'布隆过滤器示例'},{start:12,end:24,text:
 const meta={bvid,title:'布隆过滤器',source:'home_feed',subcategory:'04.03',stats:{favorite:15,like:10}};
 function fixture(t, options) {
   const dir=mkdtempSync(join(tmpdir(),'scout-v04-'));
-  const engine=openPipeline(join(dir,'cache.sqlite'),join(dir,'history.sqlite'),options);
+  const engine=openPipeline(join(dir,'cache.sqlite'),join(dir,'history.sqlite'),{agent:false,...options});
   t.after(()=>{engine.close();for(const f of readdirSync(dir))unlinkSync(join(dir,f));rmdirSync(dir);});
   const evidence=engine.cache.save('full-1',{bvid,scope:'full',source:'ai_subtitle',language:'zh',cid:100,
     page:1,duration:24,truncated:false,status:'EVIDENCE_READY',segments:cues});
@@ -44,14 +43,12 @@ test('offline prepare, real quote validation, crash replay and the eight-point t
   await engine.prepare('small');
   const [task]=engine.full.list('small');
   assert.equal(task.state,'PENDING_GPT_REVIEW');
-  const manifest=freezeExperiment(engine.full,'small',[task.id],join(dir,'manifest.json'),engine.cache,1);
   assert.equal(engine.cache.cleanup(Number.MAX_SAFE_INTEGER).protected.length,1);
   const fabricated=structuredClone(result);
   fabricated.evidence[0].quote='编造的证据';
   assert.throws(()=>engine.full.import(task.id,fabricated,'first'),/INVALID_REVIEW_EVIDENCE/);
   engine.full.import(task.id,result,'first');
   assert.equal(engine.full.import(task.id,result,'first').state,'FULL_READ');
-  assert.equal(compareExperiment(manifest,engine.full,{})[0].evidenceStatus,'INCOMPLETE');
   assert.equal(engine.report('small').recommended[0].output.score.total_score,9);
   assert.equal(engine.seed('next',[row]).counts.HISTORY_EXCLUDED,1);
   const below=reviewScore({...result,scores:[2,2,1,1,1]},row.stats);
@@ -147,38 +144,7 @@ test('resumes at the failed full part and caps retries without resetting the bud
     assert.equal(report.outcome,'PARTIAL');
     assert.equal(report.summary.needs_evidence,1);
     assert.equal(report.summary.filtered,0);
-    assert.equal(report.summary.failed,0);
   } finally { reopened.close(); }
-});
-
-test('reconciles cached Qwen and GPT records and keeps evidence, GPT and failures in distinct counts',async t=>{
-  const denied='BV1VmJo6KE9Q', repair='BV1LE4c6PE2A', ambiguous='BV1drnJ6BEQY';
-  let calls=0;
-  const withMcp=work=>work({async call() { calls++; return {ok:false,code:'ACCESS_DENIED'}; }});
-  const {engine,row}=fixture(t,{withMcp});
-  engine.seed('waiting',[row],true);
-  engine.seed('waiting',[{...meta,bvid:repair},{...meta,bvid:ambiguous},{...meta,bvid:denied}]);
-  for(const [id,bv] of [['repair',repair],['ambiguous',ambiguous],['denied',denied]]){
-    const evidence=engine.cache.save(id,{bvid:bv,scope:'intro',source:'ai_subtitle',language:'zh',
-      page:1,cid:123,duration:24,status:'EVIDENCE_READY',truncated:false,segments:[{start:0,end:20,text:'真实证据'}]});
-    const preview={bvid:bv,run_id:'waiting',transcript_hash:evidence.transcript_hash};
-    engine.preview.start(id,preview);
-    engine.preview.finish(id,bv===repair?'QWEN_FAILED':'QWEN_VALID',
-      {...preview,classification:bv===repair?undefined:{decision:'NEEDS_REVIEW'}},{adjudication:bv!==repair});
-  }
-  const [claimed]=engine.preview.claimAdjudication('batch','reviewer',['adjudication-denied']).tasks;
-  engine.preview.completeAdjudication('batch','{}',[{id:claimed.task_id,state:'FULL_EVIDENCE_PENDING',
-    data:{...claimed.payload,adjudication:{decision:'PASS_V2',subcategory:meta.subcategory}}}]);
-  await engine.prepare('waiting');
-  const initial=engine.status('waiting');
-  assert.equal(initial.summary.pending_gpt_preview,1);
-  assert.equal(initial.summary.pending_gpt_review,1);
-  assert.equal(initial.summary.needs_evidence,1);
-  assert.equal(initial.summary.failed,1);
-  assert.equal(initial.summary.filtered,0);
-  const resumed=await engine.prepare('waiting');
-  assert.equal(resumed.candidates.find(item=>item.bvid===denied).state,'FULL_EVIDENCE_UNAVAILABLE');
-  assert.equal(calls,1);
 });
 
 test('routes a GPT topic rejection before scoring and saves a confirmed correction', async t => {
@@ -199,55 +165,6 @@ test('routes a GPT topic rejection before scoring and saves a confirmed correcti
   assert.match(engine.full.packet(related.id).taxonomy,/04\.09/);
   engine.full.import(related.id,{...result,v2_subcategory:'04.09'},'reviewer');
   assert.equal(engine.report('topic-correction').recommended[0].data.subcategory,'04.09');
-});
-
-test('recovers only legacy topic and silence holds, and never treats a real acquisition error as skipped', async t => {
-  const ids=['BV1VmJo6KE9Q','BV1LE4c6PE2A','BV1drnJ6BEQY','BV14jJR6UEtN'];
-  const requests=[];
-  const mcpCalls=[];
-  const withMcp=work=>work({async call(name,args) {
-    mcpCalls.push([name,args.bvid_or_url]);
-    if(name==='get_video_metadata')return {ok:true,value:{bvid:args.bvid_or_url,pages:row.pages}};
-    return {ok:false,code:'ACCESS_DENIED'};
-  }});
-  const fetchImpl=async (url,options)=>{
-    const body=JSON.parse(options.body);
-    const input=JSON.parse(body.messages[1].content);
-    requests.push(input);
-    const decision=input.bvid===ids[0]?'PASS_V2':'SKIPPED';
-    return Response.json({done:true,done_reason:'stop',eval_count:40,prompt_eval_count:2000,message:{
-      content:JSON.stringify({bvid:input.bvid,decision,subcategory:decision==='PASS_V2'?'04.03':null})}});
-  };
-  const {engine,row,dir}=fixture(t,{withMcp,fetchImpl});
-  const run='recover-topics';
-  engine.seed(run,[row],true);
-  await engine.prepare(run);
-  engine.seed(run,ids.map(bv=>({...meta,bvid:bv,author:'作者'})));
-  const db=new DatabaseSync(join(dir,'cache.sqlite'));
-  const update=db.prepare('UPDATE v04_candidates SET state=?,data=? WHERE run_id=? AND bvid=?');
-  const set=(bv,state,fields)=>update.run(state,JSON.stringify({...meta,...fields}),run,bv);
-  const intro=engine.cache.save('old',{bvid:ids[0],scope:'intro',source:'ai_subtitle',language:'zh',
-    page:1,cid:123,duration:24,status:'EVIDENCE_READY',truncated:false,segments:[{start:8,end:12,text:'讲智能体'}]});
-  const legacy={run_id:run,bvid:ids[0],transcript_hash:intro.transcript_hash,classification:{decision:'NEEDS_REVIEW'}};
-  engine.preview.start('old',legacy);
-  engine.preview.finish('old','QWEN_VALID',legacy,{adjudication:true});
-  set(ids[0],'NEEDS_MORE_EVIDENCE',{intro_hash:intro.transcript_hash,preview_id:'old'});
-  const failure=code=>({stage:'intro',page:1,code,attempts:1,retryable:false});
-  set(ids[1],'INTRO_EVIDENCE_PENDING',{evidence_failure:failure('EVIDENCE_EMPTY')});
-  set(ids[2],'INTRO_EVIDENCE_PENDING',{evidence_failure:failure('EVIDENCE_GAP')});
-  set(ids[3],'INTRO_EVIDENCE_PENDING',{evidence_failure:failure('ACCESS_DENIED')});
-  db.close();
-  const status=await engine.screen(run,undefined,true);
-  assert.equal(status.counts.FULL_EVIDENCE_PENDING,1);
-  assert.equal(status.counts.SKIPPED,1);
-  assert.equal(status.counts.INTRO_EVIDENCE_PENDING,2);
-  assert.equal(status.counts.PENDING_GPT_REVIEW,1);
-  assert.equal(status.summary.pending_gpt_preview,0);
-  assert.deepEqual(requests.map(item=>[item.bvid,item.cues]),[[ids[0],['讲智能体']],[ids[1],[]]]);
-  assert.deepEqual(mcpCalls,[['get_video_metadata',ids[2]],['get_video_transcript',ids[2]]]);
-  assert.deepEqual((await engine.screen(run,undefined,true)).counts,status.counts);
-  assert.equal(mcpCalls.length,2);
-  assert.equal(requests.length,2);
 });
 
 test('rechecks only the old full evidence holds and leaves existing reviews untouched', async t => {
@@ -276,11 +193,11 @@ test('rechecks only the old full evidence holds and leaves existing reviews unto
       .run(JSON.stringify(data),run,bvid);
   }
   db.close();
-  const status = await engine.prepare(run,undefined,false,true);
+  const status = await engine.prepare(run,undefined,true);
   assert.equal(status.candidates.find(x=>x.bvid===recovered).state,'PENDING_GPT_REVIEW');
   assert.equal(status.candidates.find(x=>x.bvid===denied).error,'ACCESS_DENIED');
   assert.deepEqual(engine.full.get(review.id),accepted);
-  await engine.prepare(run,undefined,false,true);
+  await engine.prepare(run,undefined,true);
   assert.deepEqual(calls,[['get_video_metadata',recovered],['get_video_transcript',recovered]]);
 });
 

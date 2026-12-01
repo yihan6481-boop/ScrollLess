@@ -37,7 +37,7 @@ def main():
     duration_limit = float(sys.argv[3]) if len(sys.argv) > 3 else 20
     if not (model_path / "model.bin").is_file():
         raise ValueError("An existing local Whisper model is required")
-    device = "cpu" if os.environ.get("VIDEO_SCOUT_CPU_ASR") == "1" else "cuda"
+    device = "cuda" if os.environ.get("SCROLLLESS_ASR") == "gpu" else "cpu"
     audio_input = wav_path
     if device == "cpu":
         audio_input = bounded_audio(wav_path, duration_limit)

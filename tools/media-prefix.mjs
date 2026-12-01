@@ -6,9 +6,10 @@ const seconds = 20;
 const fail = code => Object.assign(new Error(code), { diagnostic: code });
 
 export async function localFfmpeg() {
-  if (process.env.VIDEO_SCOUT_FFMPEG) {
-    if (!isAbsolute(process.env.VIDEO_SCOUT_FFMPEG)) throw fail('FFMPEG_PATH_NOT_ABSOLUTE');
-    return process.env.VIDEO_SCOUT_FFMPEG;
+  const custom = process.env.SCROLLLESS_FFMPEG ?? process.env.VIDEO_SCOUT_FFMPEG;
+  if (custom) {
+    if (!isAbsolute(custom)) throw fail('FFMPEG_PATH_NOT_ABSOLUTE');
+    return custom;
   }
   const root = join(process.env['ProgramFiles(x86)'] ?? 'C:/Program Files (x86)', 'Lenovo', 'LegionZone');
   for (const version of (await readdir(root).catch(() => [])).sort().reverse()) {

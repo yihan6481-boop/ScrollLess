@@ -1,6 +1,6 @@
 import { evidenceHash } from './cache-v04.mjs';
 import { fileURLToPath } from 'node:url';
-import { withGpuLease, withWhisperGpu } from './gpu-v04.mjs';
+import { gpuAsrSelected, withGpuLease } from './gpu-v04.mjs';
 import { readIntroFrames, transcribeFull, transcribeIntro } from './media-v04.mjs';
 
 const cuePattern = /^\[(\d{2,}:[0-5]\d:[0-5]\d(?:\.\d+)?) --> (\d{2,}:[0-5]\d:[0-5]\d(?:\.\d+)?)\]\s*(.+)$/;
@@ -159,9 +159,9 @@ export async function getEvidence(bvid, page = 1, scope = 'intro', {
       fallback_to_description: false,
       ...(scope === 'intro' ? { start_seconds: 0, end_seconds: 20 } : {}),
     });
-  const speechLease = process.env.VIDEO_SCOUT_CPU_ASR === '1'
-    ? work => withGpuLease(work, fileURLToPath(new URL('../.video-scout/asr-v05.sqlite', import.meta.url)))
-    : withWhisperGpu;
+  const speechLease = gpuAsrSelected()
+    ? work => withGpuLease(work)
+    : work => withGpuLease(work, fileURLToPath(new URL('../.video-scout/asr-v05.sqlite', import.meta.url)));
   let platform = normalizePlatformTranscript(identity, response);
   if (heldFullEvidence(cache, platform)) platform = pending(identity, 'SUBTITLE_SEMANTIC_MISMATCH');
   const platformReady = platform.status === 'EVIDENCE_READY';
