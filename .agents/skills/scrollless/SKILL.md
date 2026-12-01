@@ -57,7 +57,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
 
 ## 发现与初筛
 
-1. 新批次选新的 RUN ID，小样本默认首页 5、关注 2：`scrollless.cmd discover RUN 5 2`。续跑时先 `status RUN`，并使用同一 ID。发现源失败时，报告具体原因和实际覆盖情况。
+1. 新批次选新的 RUN ID。用户未指定条数时，筛首页 100 条、关注流 20 条，执行 `scrollless.cmd discover RUN 100 20`。用户指定条数时，按指定数量运行。续跑时先 `status RUN`，并使用同一 ID。发现源失败时，报告具体原因和实际覆盖情况。
 2. 执行 `screen RUN` 准备片头，再执行 `preview RUN` 由 Jev 初筛。只试一条用 `preview RUN 1`。Jev 按该批次冻结的兴趣判断主题：明确无关则跳过，不能确定则保留待核查。
 3. Jev 缺 API Key 或调用失败时，报告具体原因。已写入的初筛结果会保留。修复后用同一 RUN ID 再执行 `preview RUN`。用户没有 Key 时，改用下面的 Agent 初筛。
 

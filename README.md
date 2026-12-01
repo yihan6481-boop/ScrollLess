@@ -26,9 +26,9 @@ ScrollLess 按你的兴趣筛选 B 站首页推荐和关注流，结合字幕给
 1. [下载 Windows x64 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.2/scrollless-v0.6.2-windows-x64.zip)并解压。在解压目录中打开 PowerShell，运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1`。首次初始化会下载运行组件和转写模型。使用 Claude Code 时，在命令末尾加 `-ClaudeCode`。
 2. 在本机终端运行 `.\scrollless-auth.cmd`，按提示授权 B 站。已有有效授权会自动复用，登录凭据只填在本机向导里。向导询问是否额外安装语音转写时，选 No 即可，ScrollLess 已准备本机转写。
 3. 在 TypeSafe 控制台创建 API Key。要让它长期生效，在 PowerShell 运行 `setx TYPESAFE_API_KEY "你的 Key"`，然后重新打开终端和 Agent，新环境才能读到。Jev 会用本轮兴趣、视频标题、作者和前 20 秒范围内的短字幕做初筛，这些内容会发送到 TypeSafe 的服务（`api.typesafe.ai`）。B 站登录凭据不会发送。通过初筛且有可用字幕的视频，由你的 Agent 结合全文评审。[TypeSafe 快速入门](https://docs.typesafe.ai/introduction/quickstart)
-4. 在同一个项目目录中打开 Agent，按[下表](#agent-安装与验证)加载 ScrollLess。第一次可以直接说「用 ScrollLess 筛一下首页 5 条和关注流 2 条，告诉我哪些值得看、可以从哪里开始看。」
+4. 在同一个项目目录中打开 Agent，按[下表](#agent-安装与验证)加载 ScrollLess。可以直接说「用 ScrollLess 筛一下 B 站，告诉我哪些值得看、可以从哪里开始看。」
 
-小样本适合确认流程能跑通，但样本越小，越可能一条都不推荐，空清单是正常结果。想更有机会拿到推荐，可以让 Agent 多筛一些，比如首页 30 条、关注流 10 条。条数越多、需要本机转写的视频越多，耗时越长，可以随时让 Agent 查看进度。
+默认筛选首页 100 条、关注流 20 条。首次想快速验证流程，可以指定首页 5 条、关注流 2 条。条数越多、需要本机转写的视频越多，耗时越长，可以随时让 Agent 查看进度。没有合适的视频时，清单可以为空。
 
 生成的报告保存在 `runs/<运行 ID>/report.md`。
 
@@ -46,7 +46,7 @@ TypeSafe 可能限制新用户注册或需要排队。没有 Key 时，可以让
 
 ## 它不会自动运行
 
-ScrollLess 只在你让 Agent 发起时才运行，不会在后台定时筛选。整片评审由 Agent 完成，所以 Agent 需要在线。如果你的 Agent 支持定时任务，可以让它定期执行同一句话，比如「用 ScrollLess 筛首页 30 条、关注流 10 条」。
+ScrollLess 只在你让 Agent 发起时才运行，不会在后台定时筛选。整片评审由 Agent 完成，所以 Agent 需要在线。如果你的 Agent 支持定时任务，可以让它定期执行同一句话，比如「用 ScrollLess 筛首页 100 条、关注流 20 条」。
 
 需要你偶尔处理的只有两件事：B 站授权失效时重新运行 `.\scrollless-auth.cmd`，以及更换电脑或 Agent 环境后重新设置 `TYPESAFE_API_KEY`。
 

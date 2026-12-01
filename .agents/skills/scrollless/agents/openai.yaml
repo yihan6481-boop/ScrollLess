@@ -1,4 +1,4 @@
 interface:
   display_name: "ScrollLess"
   short_description: "双源筛选 B 站视频，输出带证据的观看清单"
-  default_prompt: "使用 $scrollless 筛选首页 5 条、关注流 2 条，给我值得看的视频和证据。"
+  default_prompt: "使用 $scrollless 筛选首页 100 条、关注流 20 条，给我值得看的视频和证据。"

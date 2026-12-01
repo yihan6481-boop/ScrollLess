@@ -5,7 +5,7 @@
 | 操作 | 输入与输出 |
 | --- | --- |
 | `self-check` | 离线验证任务读取、结果写入、校验与报告。 |
-| `discover RUN 5 2`；`screen RUN` | 发现候选，准备最多 20 秒的片头证据。 |
+| `discover RUN 100 20`；`screen RUN` | 按默认规模发现候选（首页 100 条、关注流 20 条），准备最多 20 秒的片头证据。可显式指定其他条数。 |
 | `preview RUN [条数]` | 调用 Jev 初筛并逐条保存结果。已有决定会被复用。 |
 | `taxonomy RUN`；`preview-queue RUN` | 读取版本固定的分类与一批任务。重复领取会返回仍待处理的任务。 |
 | `import-preview RUN FILE REVIEWER` | 提交 `[{task_id,decision,subcategory,reason}]`。有效决定为 PASS_V2、SKIPPED、NEEDS_MORE_EVIDENCE。 |
