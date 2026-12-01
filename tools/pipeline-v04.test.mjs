@@ -49,8 +49,7 @@ test('preview command keeps the database open through the Jev request and saves 
   });
   const fetch=t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify({
     model:'jev-fixture',answers:{
-      relevance:{type:'choice',choice:'unrelated',probabilities:{unrelated:0.99}},
-      topic:{type:'choice',choice:'no_match',probabilities:{no_match:0.99}},
+      classification:{type:'choice',choice:'unrelated',probabilities:{unrelated:0.99}},
     },
   })));
   const result=await main(['preview','preview-command','1']);

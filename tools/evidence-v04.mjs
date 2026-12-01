@@ -133,7 +133,7 @@ async function callEvidenceTool(mcp, name, args) {
 
 export async function getEvidence(bvid, page = 1, scope = 'intro', {
   mcp, cache, knownPart, platformMismatch = false, introAsr = true, fullAsr = false, ocr = false,
-  probeEmptyAsr = false, inspectPriorAsr = false,
+  probeEmptyAsr = false, inspectPriorAsr = false, refresh = false,
 } = {}) {
   if (!/^BV[A-Za-z0-9]{10}$/.test(bvid) || !Number.isSafeInteger(page) || page < 1 ||
       !['intro', 'full'].includes(scope)) throw new Error('INVALID_EVIDENCE_REQUEST');
@@ -150,7 +150,7 @@ export async function getEvidence(bvid, page = 1, scope = 'intro', {
   const hit = cache?.find(key,Date.now(),platformMismatch?'asr':null);
   const held = heldFullEvidence(cache,hit);
   if (held) cache.holdIdentity(hit.transcript_hash,held);
-  if (hit && !probeEmptyAsr && !inspectPriorAsr && !held)
+  if (hit && !refresh && !probeEmptyAsr && !inspectPriorAsr && !held)
     return { ...hit, cache_hit: true };
   const save = evidence => cache?.save(key, evidence) ?? evidence;
   const response = platformMismatch ? { ok: false, code: 'SUBTITLE_SEMANTIC_MISMATCH' } :

@@ -6,7 +6,7 @@ import { openEvidenceCache } from './cache-v04.mjs';
 import { discoverBatch } from './discovery-batch-v05.mjs';
 import { packReviewBatch } from './agent-review-v05.mjs';
 import { editInterests, listInterests, readInterestInput } from './interests-v05.mjs';
-import { runJevPreview } from './jev-preview-v05.mjs';
+import { classifyJevPreview, jevIntroText, runJevPreview } from './jev-preview-v05.mjs';
 import { getEvidence, heldFullEvidence } from './evidence-v04.mjs';
 import { withBilibiliMcp } from './mcp-stdio-v04.mjs';
 import { digest, fullReviewBatchSize, openReviewQueue, verifiedFullPart } from './review-queue-v04.mjs';
@@ -26,6 +26,8 @@ const fullWork = new Set(['FULL_EVIDENCE_PENDING', 'FULL_EVIDENCE_UNAVAILABLE'])
 const evidenceWait = new Set(['INTRO_EVIDENCE_PENDING','FULL_EVIDENCE_PENDING','FULL_EVIDENCE_UNAVAILABLE',
   'NEEDS_EVIDENCE','EVIDENCE_PENDING','NEEDS_MORE_EVIDENCE','SUBTITLE_IDENTITY_HOLD']);
 const evidenceAttempts = 2;
+const canRecheckJev = row => row.state==='NEEDS_MORE_EVIDENCE' && !row.data.jev_recheck &&
+  /^jev[-.\w]{0,70}$/.test(row.data.agent_decision?.reviewer ?? '');
 const temporaryErrors = new Set(['INTERRUPTED','MCP_EVIDENCE_REQUEST_FAILED','BILIBILI_API_ERROR',
   'RESOURCE_LIMIT','MEDIA_TIMEOUT','GPU_LEASE_BUSY']);
 const temporaryEvidence = code => temporaryErrors.has(code) || /^(?:MEDIA_HTTP|MEDIA_RANGE_REFUSED|PLAYBACK_HTTP)_(?:429|5\d\d)$/.test(code);
@@ -187,7 +189,10 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
     const summary={finished:countStates(terminal),filtered:(counts.SKIPPED??0)+(counts.REJECTED??0),
       unprocessed:counts.DISCOVERED??0,
       needs_evidence:countStates(evidenceWait),pending_gpt_preview:counts.PENDING_AGENT_PREVIEW??0,
-      pending_gpt_review:counts.PENDING_GPT_REVIEW??0};
+      pending_gpt_review:counts.PENDING_GPT_REVIEW??0,
+      preview_uncertain:counts.NEEDS_MORE_EVIDENCE??0,
+      pending_preview_recheck:agent?data.filter(canRecheckJev).length:0,
+      preview_rechecked:data.filter(row=>row.data.jev_recheck).length};
     return {run_id:runId,total:data.length,counts,complete,outcome:complete?'COMPLETE':'PARTIAL',summary,source_audit:sourceAudit(runId),
       taxonomy_hash:classification(runId)?.hash,
       candidates:data.map(({bvid,state,data})=>({bvid,state,error:data.error,evidence_failure:data.evidence_failure,
@@ -239,7 +244,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
     });
     return {taxonomy_hash:snapshot.hash, tasks};
   }
-  function importAgentPreview(runId, results, reviewer, {summarize=true}={}) {
+  function importAgentPreview(runId, results, reviewer, {summarize=true,jevAudit}={}) {
     const snapshot=classification(runId);
     if(!snapshot || typeof reviewer!=='string' || !reviewer.trim() || reviewer.length>80 ||
         !Array.isArray(results) || results.length<1 || results.length>15 ||
@@ -262,6 +267,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
           if(row.state!=='PENDING_AGENT_PREVIEW')throw new Error('INVALID_AGENT_PREVIEW');
           save(row,item.decision==='PASS_V2'?'FULL_EVIDENCE_PENDING':item.decision,{
             subcategory:item.subcategory,agent_decision:decision,
+            ...(jevAudit?{jev_preview_audit:jevAudit}:{}),
             error:item.decision==='NEEDS_MORE_EVIDENCE'?(row.data.intro_unavailable??'AGENT_REQUESTED_EVIDENCE'):null,
           });
         }
@@ -278,6 +284,42 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
   function previewWithJev(runId,signal,limit) {
     return withRunLease(runId,()=>runJevPreview({classification,agentPreview,importAgentPreview,status},
       runId,{fetchImpl,signal,limit}));
+  }
+  async function recheckJevPreview(runId,signal,limit=Infinity) {
+    return withRunLease(runId,async()=>{
+      synchronize(runId);
+      const waiting=rows(runId).filter(canRecheckJev).slice(0,limit);
+      const snapshot=classification(runId);
+      let processed=0;
+      for(const row of waiting) {
+        if(signal?.aborted)break;
+        let evidence=row.data.intro_hash && cache.read(row.data.intro_hash);
+        if(!jevIntroText(evidence?.segments??[]).length && !row.data.jev_evidence_retry) {
+          const refreshed=await withMcp(mcp=>getEvidence(row.bvid,1,'intro',{mcp,cache,refresh:true}));
+          if(signal?.aborted)break;
+          const usable=jevIntroText(refreshed.segments??[]).length>0;
+          if(usable) {
+            evidence=refreshed;
+            cache.pin(dependency(row,'intro'),refreshed.transcript_hash);
+          }
+          save(row,row.state,{jev_evidence_retry:usable?'EVIDENCE_READY':refreshed.error_code??'EVIDENCE_EMPTY',
+            ...(usable?{intro_hash:refreshed.transcript_hash,intro_source:refreshed.source,intro_unavailable:null}:{})});
+        }
+        const {result,reviewer,audit}=await classifyJevPreview({
+          task_id:row.data.agent_task_id,title:row.data.title,author:row.data.author??null,
+          subtitles:evidence?.segments??[],
+        },snapshot,{fetchImpl,signal,recheck:true});
+        const {decision,subcategory,reason}=result;
+        save(row,decision==='PASS_V2'?'FULL_EVIDENCE_PENDING':decision,{
+          subcategory,jev_recheck:{decision,subcategory,reason,reviewer,audit},
+          error:decision==='NEEDS_MORE_EVIDENCE'?
+            (audit.has_intro?'JEV_RECHECK_UNCERTAIN':row.data.jev_evidence_retry??'JEV_RECHECK_NO_INTRO'):null,
+        });
+        cache.release(dependency(row,'intro'));
+        processed++;
+      }
+      return {...status(runId),jev_rechecked:processed};
+    });
   }
   const screen = screenAgent;
   function enqueue(row,pages) {
@@ -410,6 +452,14 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       return status(runId);
     });
   }
+  async function resume(runId,signal) {
+    const current=status(runId);
+    const updated=agent||current.candidates.some(row=>introWork.has(row.state))
+      ? await screen(runId,signal):current;
+    if(agent && updated.counts.PENDING_AGENT_PREVIEW)await previewWithJev(runId,signal);
+    if(agent && !signal?.aborted)await recheckJevPreview(runId,signal);
+    return await prepare(runId,signal);
+  }
   function evaluationPreview(runId) {
     const snapshot = classification(runId);
     if (!snapshot) throw new Error('UNKNOWN_AGENT_RUN');
@@ -417,6 +467,8 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       bvid,title:data.title,author:data.author,source:data.source,preview_source:data.intro_source,
       first_decision:data.agent_decision?.decision??null,subcategory:data.agent_decision?.subcategory??null,
       reason:data.agent_decision?.reason??null,state,
+      jev_preview_audit:data.jev_preview_audit??null,jev_recheck:data.jev_recheck??null,
+      jev_evidence_retry:data.jev_evidence_retry??null,
       subtitles:data.intro_hash?cache.read(data.intro_hash)?.segments??[]:[],
     }))};
   }
@@ -468,7 +520,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       return {...current,recommended};
     }finally{history.db.close();}
   }
-  return {seed,screen,previewWithJev,agentPreview,importAgentPreview,classification,setRunTaxonomy,evaluationPreview,recordFeedback,prepare,repairReviewEvidence,status,report,full,cache,close(){db.close();full.close();cache.close();}};
+  return {seed,screen,resume,previewWithJev,recheckJevPreview,agentPreview,importAgentPreview,classification,setRunTaxonomy,evaluationPreview,recordFeedback,prepare,repairReviewEvidence,status,report,full,cache,close(){db.close();full.close();cache.close();}};
 }
 
 export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
@@ -488,12 +540,14 @@ export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
       }
       case 'taxonomy': return {...(engine.classification(runId)??taxonomySnapshot(currentTaxonomy())),
         preview_rubric:readFileSync(join(root,'prompts','agent-preview-v05.md'),'utf8')};
-      case 'preview': {
+      case 'preview':
+      case 'recheck-preview': {
         const limit=arg===undefined?Infinity:Number(arg);
         if(!agent || (arg!==undefined && (!/^\d+$/.test(arg)||!Number.isSafeInteger(limit)||limit<1))) {
           throw new Error('INVALID_JEV_PREVIEW_LIMIT');
         }
-        return await engine.previewWithJev(runId,ctrl.signal,limit);
+        return action==='preview'?await engine.previewWithJev(runId,ctrl.signal,limit):
+          await engine.recheckJevPreview(runId,ctrl.signal,limit);
       }
       case 'preview-queue': return engine.agentPreview(runId);
       case 'import-preview': return engine.importAgentPreview(runId,read(arg),extra);
@@ -514,13 +568,7 @@ export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
       case 'prepare':
       case 'prepare-full': return await engine.prepare(runId,ctrl.signal);
       case 'recheck-full-evidence': return await engine.prepare(runId,ctrl.signal,true);
-      case 'resume': {
-        const current=engine.status(runId);
-        const updated=agent||current.candidates.some(x=>introWork.has(x.state))
-          ? await engine.screen(runId,ctrl.signal):current;
-        if(agent&&updated.counts.PENDING_AGENT_PREVIEW)await engine.previewWithJev(runId,ctrl.signal);
-        return await engine.prepare(runId,ctrl.signal);
-      }
+      case 'resume': return await engine.resume(runId,ctrl.signal);
       case 'review-batch': return packReviewBatch(engine.full,runId);
       case 'review-queue': return engine.full.list(runId).filter(x=>x.state==='PENDING_GPT_REVIEW'&&!engine.full.heldPages(x).length)
         .slice(0,fullReviewBatchSize)
@@ -571,7 +619,8 @@ export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
         const report=engine.report(runId);
         const dir=join(root,'runs',runId);
         mkdirSync(dir,{recursive:true});
-        const {finished,filtered,unprocessed,needs_evidence,pending_gpt_preview,pending_gpt_review}=report.summary;
+        const {finished,filtered,unprocessed,needs_evidence,pending_gpt_preview,pending_gpt_review,
+          preview_uncertain,pending_preview_recheck,preview_rechecked}=report.summary;
         const recommendations=['## 整片推荐','',
           ...(report.recommended.length ? report.recommended.flatMap(({bvid,title,output})=>{
             const url='https://www.bilibili.com/video/'+bvid+'/';
@@ -583,7 +632,8 @@ export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
         ];
         const coverage=['## 本轮覆盖','',
           `- 已处理 ${finished}/${report.total}，其中已跳过或淘汰 ${filtered}`,
-          `- 未开始 ${unprocessed}，待补证据 ${needs_evidence}`,
+          `- 未开始 ${unprocessed}，初筛待定 ${preview_uncertain}（待 Jev 复核 ${pending_preview_recheck}），已复核 ${preview_rechecked}`,
+          `- 其他待补证据 ${needs_evidence-preview_uncertain}`,
           `- 待 Jev 片头初筛 ${pending_gpt_preview}，待 Agent 全文精读 ${pending_gpt_review}`,'',
           ...(report.source_audit?[
             `- 发现 首页 ${report.source_audit.home?.received??'未知'}/${report.source_audit.home?.requested??'未知'}，关注 ${report.source_audit.following?.received??'未知'}/${report.source_audit.following?.requested??'未知'}`,

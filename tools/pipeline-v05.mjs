@@ -6,7 +6,7 @@ import { selfCheck } from './self-check-v05.mjs';
 import { interestsCommand } from './interests-v05.mjs';
 
 const args = process.argv.slice(2);
-const supported = new Set(['doctor','self-check','discover','status','screen','resume','interests','taxonomy','preview','preview-queue',
+const supported = new Set(['doctor','self-check','discover','status','screen','resume','interests','taxonomy','preview','recheck-preview','preview-queue',
   'import-preview','prepare','review-batch','review-queue','read-review','read-review-part','save-review-parts','hold-review-part',
   'repair-review-evidence','import-review','report','feedback','cleanup','evaluation-preview']);
 

@@ -58,8 +58,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
 ## 发现与初筛
 
 1. 新批次选新的 RUN ID。用户未指定条数时，筛首页 100 条、关注流 20 条，执行 `scrollless.cmd discover RUN 100 20`。用户指定条数时，按指定数量运行。续跑时先 `status RUN`，并使用同一 ID。发现源失败时，报告具体原因和实际覆盖情况。
-2. 执行 `screen RUN` 准备片头，再执行 `preview RUN` 由 Jev 初筛。只试一条用 `preview RUN 1`。Jev 按该批次冻结的兴趣判断主题：明确无关则跳过，不能确定则保留待核查。
-3. Jev 缺 API Key 或调用失败时，报告具体原因。已写入的初筛结果会保留。修复后用同一 RUN ID 再执行 `preview RUN`。用户没有 Key 时，改用下面的 Agent 初筛。
+2. 执行 `screen RUN` 准备片头，再执行 `preview RUN` 由 Jev 初筛。只试一条用 `preview RUN 1`。Jev 按该批次冻结的兴趣只做一次选择，选中关注子类就放行，明确无关就跳过，材料不足就待核查。
+3. 执行 `resume RUN`，Jev 复核待核查候选一次，并为放行的视频准备全文。复核会复用现有片头，缺片头时补取一次。只复核少量候选可用 `recheck-preview RUN 条数`。
+4. Jev 缺 API Key 或调用失败时，报告具体原因。已写入的初筛和复核结果会保留。修复后用同一 RUN ID 执行 `resume RUN`。用户没有 Key 时，改用下面的 Agent 初筛。
 
 ### Agent 初筛（没有 Jev Key 时）
 
@@ -85,7 +86,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
 
 1. 执行 `prepare RUN`。
 2. 逐条评审。具体命令选择、多集分页读取、短笔记与引文格式、上传格式，读取 `references/review-protocol.md`。
-3. 完成后执行 `report RUN`。给用户榜单、实际覆盖和待办原因，并标明 `COMPLETE` 或 `PARTIAL`。
+3. 完成后执行 `report RUN`。给用户推荐视频清单、实际覆盖和待办原因，并标明 `COMPLETE` 或 `PARTIAL`。观看建议和时间戳留在报告里。
 4. 用户表示已看、不感兴趣或想看时，执行 `feedback RUN BV STATUS`。
 
 技术失败时保留原任务，修复后按同一 RUN ID 继续。
