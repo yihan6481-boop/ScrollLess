@@ -16,17 +16,18 @@ ScrollLess 按你的兴趣筛选 B 站首页推荐和关注流，结合字幕给
 
 - 电脑是 Windows 10/11 的 x64 版本。macOS 和 Linux 暂不支持。
 - 有一个能在这台电脑上执行命令、读写项目文件的 Agent，见[下表](#agent-安装与验证)。只在云端运行的 Agent 只能[手动交接](docs/agent-handoff-v05.md)。
-- 有 B 站账号，以及一个 TypeSafe API Key（第 3 步获取）。TypeSafe 对新用户的开放情况可能变化，暂时拿不到 Key 也能用，见[没有 Jev Key 时](#没有-jev-key-时)。
+- 有 B 站账号，以及一个 TypeSafe API Key（第 3 步获取、第 4 步设置）。TypeSafe 对新用户的开放情况可能变化，暂时拿不到 Key 也能用，见[没有 Jev Key 时](#没有-jev-key-时)。
 - 能联网下载运行组件：初始化会从 nodejs.org、GitHub、PyPI 和 Hugging Face 下载。组件和转写模型体积较大，耗时取决于网速；网络受限时下载可能失败，重新运行同一命令即可继续。
 
 ## 第一次使用
 
-想省事的话，可以把解压后的项目目录交给 Agent，说「帮我初始化 ScrollLess」，它会完成第 1 步。第 2 步的 B 站授权和第 3 步的 API Key 必须由你本人操作。
+想省事的话，可以把解压后的项目目录交给 Agent，说「帮我初始化 ScrollLess」，它会完成第 1 步。第 2 步的 B 站授权、第 3 步获取 Key 和第 4 步设置 Key 必须由你本人操作。
 
 1. [下载 Windows x64 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.2/scrollless-v0.6.2-windows-x64.zip)并解压。在解压目录中打开 PowerShell，运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1`。首次初始化会下载运行组件和转写模型。使用 Claude Code 时，在命令末尾加 `-ClaudeCode`。
 2. 在本机终端运行 `.\scrollless-auth.cmd`，按提示授权 B 站。已有有效授权会自动复用，登录凭据只填在本机向导里。向导询问是否额外安装语音转写时，选 No 即可，ScrollLess 已准备本机转写。
-3. 在 TypeSafe 控制台创建 API Key。要让它长期生效，在 PowerShell 运行 `setx TYPESAFE_API_KEY "你的 Key"`，然后重新打开终端和 Agent，新环境才能读到。Jev 会用本轮兴趣、视频标题、作者和前 20 秒范围内的短字幕做初筛，这些内容会发送到 TypeSafe 的服务（`api.typesafe.ai`）。B 站登录凭据不会发送。通过初筛且有可用字幕的视频，由你的 Agent 结合全文评审。[TypeSafe 快速入门](https://docs.typesafe.ai/introduction/quickstart)
-4. 在同一个项目目录中打开 Agent，按[下表](#agent-安装与验证)加载 ScrollLess。可以直接说「用 ScrollLess 筛一下 B 站，告诉我哪些值得看、可以从哪里开始看。」
+3. 获取 API Key：在 TypeSafe 控制台创建一个 API Key，参考 [TypeSafe 快速入门](https://docs.typesafe.ai/introduction/quickstart)。
+4. 设置 API Key：在 PowerShell 运行 `setx TYPESAFE_API_KEY "你的 Key"`，然后重新打开终端和 Agent，新环境才能读到。Jev 会用本轮兴趣、视频标题、作者和前 20 秒范围内的短字幕做初筛，这些内容会发送到 TypeSafe 的服务（`api.typesafe.ai`）。B 站登录凭据不会发送。通过初筛且有可用字幕的视频，由你的 Agent 结合全文评审。
+5. 在同一个项目目录中打开 Agent，按[下表](#agent-安装与验证)加载 ScrollLess。可以直接说「用 ScrollLess 筛一下 B 站，告诉我哪些值得看、可以从哪里开始看。」
 
 默认筛选首页 100 条、关注流 20 条，规模较大。如果初筛由 Agent 来做，会消耗不少额度，见[没有 Jev Key 时](#没有-jev-key-时)。首次想快速验证流程，可以指定首页 5 条、关注流 2 条。条数越多、需要本机转写的视频越多，耗时越长，可以随时让 Agent 查看进度。没有合适的视频时，清单可以为空。
 
