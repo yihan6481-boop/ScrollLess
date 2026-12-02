@@ -6,7 +6,7 @@ compatibility: 完整流程需要已初始化的 Windows x64 项目、本地命�
 
 # ScrollLess
 
-按用户兴趣筛选 B 站首页推荐和关注流，用字幕或本地转写取证，输出带证据和时间戳的观看清单。
+按用户兴趣筛选 B 站首页推荐和关注流，用字幕或本地转写取证，输出带 AI 总结和推荐理由的观看清单。
 
 ## 安全规则
 
@@ -87,7 +87,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
 
 1. 执行 `prepare RUN`。
 2. 逐条评审。具体命令选择、多集分页读取、短笔记与引文格式、上传格式，读取 `references/review-protocol.md`。
-3. 完成后执行 `report RUN`。给用户推荐视频清单、实际覆盖和待办原因，并标明 `COMPLETE` 或 `PARTIAL`。观看建议和时间戳留在报告里。
+3. 完成后执行 `report RUN`。给用户推荐视频清单、内容总结和推荐理由，说明实际覆盖和待办原因，并标明 `COMPLETE` 或 `PARTIAL`。引文和时间戳用于核对评审证据。
 4. 用户表示已看、不感兴趣或想看时，执行 `feedback RUN BV STATUS`。
 
 技术失败时保留原任务，修复后按同一 RUN ID 继续。
@@ -97,6 +97,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
 榜单中每个条目的形态（虚构示例）：
 
 > **用实测理解布隆过滤器的取舍**
-> 建议先看第 1 集 12:30–15:10，作者在这段对比了不同设置下的误判率。
+> 作者实测了不同位数组大小和哈希函数数量下的误判率，解释了怎样在固定内存下选参数。适合想知道布隆过滤器在什么条件下划算的人。
 
 这一轮没有合适的视频时，榜单可以为空，并说明实际覆盖了哪些来源。

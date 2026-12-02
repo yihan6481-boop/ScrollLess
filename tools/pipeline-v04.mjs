@@ -673,12 +673,9 @@ export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
         const {finished,filtered,unprocessed,needs_evidence,pending_gpt_preview,pending_gpt_review,
           preview_uncertain,pending_preview_recheck,preview_rechecked}=report.summary;
         const recommendations=['## 整片推荐','',
-          ...(report.recommended.length ? report.recommended.flatMap(({bvid,title,output})=>{
+          ...(report.recommended.length ? report.recommended.map(({bvid,title,output})=>{
             const url='https://www.bilibili.com/video/'+bvid+'/';
-            return [
-              '- ['+safe(title)+']('+url+') · '+output.score.base_score+'/10 + '+output.score.bonus_score+' · '+safe(output.result.whole_video_value),
-              ...output.result.evidence.map(ref=>'  - [P'+ref.page+' '+ref.start+'–'+ref.end+' 秒]('+url+'?p='+ref.page+'&t='+Math.floor(ref.start)+') · '+safe(ref.quote)),
-            ];
+            return '- ['+safe(title)+']('+url+') · '+output.score.base_score+'/10 + '+output.score.bonus_score+' · '+safe(output.result.whole_video_value);
           }) : ['当前没有达到推荐条件的视频。']),
         ];
         const coverage=['## 本轮覆盖','',
