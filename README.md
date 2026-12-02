@@ -23,7 +23,7 @@ ScrollLess 是给 AI 编程助手（Claude Code、Codex 等，下文叫 Agent）
 
 ## 第一次使用
 
-1. [下载 Windows x64 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.6/scrollless-v0.6.6-windows-x64.zip)并解压。在解压目录里打开 PowerShell，运行：
+1. [下载 Windows x64 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.7/scrollless-v0.6.7-windows-x64.zip)并解压。在解压目录里打开 PowerShell，运行：
 
    ```powershell
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
@@ -59,17 +59,18 @@ ScrollLess 是给 AI 编程助手（Claude Code、Codex 等，下文叫 Agent）
 
 ## 费用与耗时
 
-- **细评用的是你自己 Agent 的额度，这是最大的一笔开销。** 我们在一次评测里，用 `gpt-6.2-sol` 处理 250 个候选：粗筛约 111 万输入 token，细评提交了 100 条视频，约 298 万输入 token（其中约 175 万命中缓存）。不同模型和视频长度差别很大，只能当数量级参考。
-- 首次请用小样本试跑（首页 5 条、关注流 2 条），确认费用和效果后再放大。默认的 100 + 20 规模较大。
+- **细评会消耗你自己的 Agent 额度。** 我们在一次评测里，用 `gpt-6.2-sol` 处理 250 个候选：粗筛约 111 万输入 token，细评提交了 100 条视频，约 298 万输入 token（其中约 175 万命中缓存）。不同模型和视频长度差别很大，只能当数量级参考。
+- Windows 实测首页 5 条、关注流 2 条，Jev 粗筛 7 次，Codex 细评 3 条，约 2 分钟生成报告。该次细评在已有发布工作上下文的会话中累计约 64.6 万输入 token（约 62.2 万命中缓存）和 3,431 输出 token。TypeSafe 扣费与 Codex 套餐额度扣减未记录，计时和用量见[小样本试跑记录](docs/evaluation-v05.md#v067-小样本试跑)。
+- 首次请先试跑 5 + 2，确认费用和效果后再放大。默认的 100 + 20 规模较大。
 - 耗时取决于条数和需要本机转写的视频数量。可以随时让 Agent 查看进度。
 - 没有合适的视频时，清单可以为空。这不是出错。
 
 ## 隐私与账号
 
 - TypeSafe 的 Jev 做粗筛时，会收到本轮兴趣、视频标题、作者和前 20 秒内的短字幕，这些内容会发送到 TypeSafe 的服务（`api.typesafe.ai`）。B 站登录凭据不会发送。
-- 没有 Key、改由 Agent 粗筛时，上述内容会发给你的 Agent 所用的模型。
-- B 站登录凭据只保存在本机，ScrollLess 不会读取或复述它。兴趣、历史和报告都保存在本机目录，不会提交到 Git。
-- ScrollLess 是用你的 B 站登录状态读取推荐内容的，我们无法保证 B 站对这类自动化访问的态度。建议先小样本使用。
+- Agent 细评时会把通过粗筛的视频全文字幕或本机转写文本交给其使用的模型。没有 Key、改由 Agent 粗筛时，片头材料和本轮兴趣也会交给该模型。
+- 登录凭据保存在本机。ScrollLess 从本机配置或环境读取凭据，只用于向 B 站接口发起已登录的请求。兴趣、历史和报告都保存在本机目录，并由 Git 忽略。
+- ScrollLess 使用你的 B 站登录状态自动读取首页推荐和关注流。哔哩哔哩要求在用自动化方式获取平台服务、内容或数据前取得其明确书面许可。见[哔哩哔哩弹幕网用户使用协议](https://www.bilibili.com/blackboard/protocal/licence.html)。
 
 ## 没有 TypeSafe Key 怎么办
 
@@ -113,11 +114,11 @@ ScrollLess 只在你让 Agent 发起时才运行，不会在后台定时筛选�
 
 ## Agent 安装与验证
 
-[下载通用 Skill 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.6/scrollless-v0.6.6-skill.zip)。
+[下载通用 Skill 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.7/scrollless-v0.6.7-skill.zip)。
 
 | Agent | 怎么加载 | 验证进度 |
 | --- | --- | --- |
-| Codex | 打开项目，调用 `$scrollless` | 能加载，离线自检通过；未用真实 B 站数据跑过 |
+| Codex | 打开项目，调用 `$scrollless` | 能加载，离线自检通过；用 7 条真实候选跑完全流程，推荐 0 条 |
 | DeepSeek Harness（DSH） | 在项目目录启动 DSH，加载 `.agents/skills/scrollless/` | 用 7 条真实候选试跑过一次，结果为部分完成，推荐 0 条 |
 | Google Antigravity CLI | 在项目目录启动 `agy`，调用 `/scrollless` | 能加载，离线自检通过；未用真实 B 站数据跑过 |
 | Claude Code | 初始化时加 `-ClaudeCode`，在项目中调用 `/scrollless` | 能生成项目技能，完整流程还没验证 |

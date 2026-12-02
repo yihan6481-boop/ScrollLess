@@ -25,7 +25,7 @@
 
 | 客户端 | 验证范围 |
 | --- | --- |
-| Codex CLI 0.172.0 | 已通过技能加载和离线任务自检。 |
+| Codex | CLI 0.172.0 通过技能加载和离线自检。Codex 桌面版用真实候选跑完 5 + 2，报告为 `COMPLETE`，推荐 0 条。 |
 | DeepSeek Harness（DSH） | 原版跑了 7 条真实 B 站候选，生成了 `PARTIAL` 报告，推荐 0 条。Windows `workspace-write` 下曾遇到子进程启动报 `EPERM`。 |
 | Google Antigravity CLI 1.5.20 | 使用 Gemini 通过技能加载和离线任务自检。 |
 | Claude Code 2.1.332 | 已安装并生成项目技能副本，完整运行待登录后验证。 |
