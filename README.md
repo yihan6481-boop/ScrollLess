@@ -23,7 +23,7 @@ ScrollLess 按你的兴趣筛选 B 站首页推荐和关注流，用 AI 总结�
 
 想省事的话，可以把解压后的项目目录交给 Agent，说「帮我初始化 ScrollLess」，它会完成第 1 步。第 2 步的 B 站授权、第 3 步获取 Key 和第 4 步设置 Key 必须由你本人操作。
 
-1. [下载 Windows x64 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.5/scrollless-v0.6.5-windows-x64.zip)并解压。在解压目录中打开 PowerShell，运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1`。首次初始化会下载运行组件和转写模型。使用 Claude Code 时，在命令末尾加 `-ClaudeCode`。
+1. [下载 Windows x64 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.6/scrollless-v0.6.6-windows-x64.zip)并解压。在解压目录中打开 PowerShell，运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1`。首次初始化会下载运行组件和转写模型。使用 Claude Code 时，在命令末尾加 `-ClaudeCode`。
 2. 在本机终端运行 `.\scrollless-auth.cmd`，按提示授权 B 站。已有有效授权会自动复用，登录凭据只填在本机向导里。向导询问是否额外安装语音转写时，选 No 即可，ScrollLess 已准备本机转写。
 3. 获取 API Key：在 TypeSafe 控制台创建一个 API Key，参考 [TypeSafe 快速入门](https://docs.typesafe.ai/introduction/quickstart)。
 4. 设置 API Key：在 PowerShell 运行 `setx TYPESAFE_API_KEY "你的 Key"`，然后重新打开终端和 Agent，新环境才能读到。Jev 会用本轮兴趣、视频标题、作者和前 20 秒范围内的短字幕做初筛，这些内容会发送到 TypeSafe 的服务（`api.typesafe.ai`）。B 站登录凭据不会发送。通过初筛且有可用字幕的视频，由你的 Agent 结合全文评审。
@@ -75,7 +75,7 @@ ScrollLess 只在你让 Agent 发起时才运行，不会在后台定时筛选�
 
 ## Agent 安装与验证
 
-[下载通用 Skill 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.5/scrollless-v0.6.5-skill.zip)。
+[下载通用 Skill 包](https://github.com/yihan6481-boop/ScrollLess/releases/download/v0.6.6/scrollless-v0.6.6-skill.zip)。
 
 | Agent | 怎么加载 | 验证进度 |
 | --- | --- | --- |
@@ -109,6 +109,7 @@ ScrollLess 只在你让 Agent 发起时才运行，不会在后台定时筛选�
 - `resume RUN` 复核 Jev 待定候选一次，并为放行的视频准备全文。只想先复核少量候选可用 `recheck-preview RUN 5`。
 - 发现某条候选的字幕串片时，用 `repair-preview-evidence RUN BV` 在原批次以本机 ASR 重做该条初筛。
 - `status RUN` 查看进度，`report RUN` 重新生成报告。报告用 `COMPLETE` 或 `PARTIAL` 标明本轮是否还有待处理的项目。
+- `recheck-full-evidence RUN` 专项复查空字幕、覆盖缺口和异常时间戳。已提交的精读结果若仍有疑点，用 `reopen-review RUN TASK` 重新打开，然后在返回的新任务上补证、提交。
 
 </details>
 

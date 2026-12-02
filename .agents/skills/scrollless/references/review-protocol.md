@@ -28,7 +28,7 @@
       "hash": "该集的实际分集哈希",
       "note": "不超过 600 字符的短笔记",
       "evidence": [
-        {"page": 1, "start": "12:30", "end": "15:10", "quote": "可核对的短引文"}
+        {"page": 1, "start": 750, "end": 762, "quote": "可核对的短引文"}
       ]
     }
   ]
@@ -53,3 +53,9 @@
 ## 5. 榜单排序
 
 榜单依次通过兴趣范围、五维评分、证据和历史规则的检查，之后按收藏、点赞加分排序。具体权重以 `report RUN` 的实现为准，不要在评审结果里自行调整分数去影响排序。
+
+## 6. 恢复全文取证或评审
+
+- 全文取证因空字幕、覆盖缺口或异常时间戳卡住时，执行 `recheck-full-evidence RUN` 做一次专项复查。复查成功且所有分集材料齐全时会进入评审队列。仍然失败的条目保留原因，再用 `status RUN` 查看。
+- 字幕疑似串片且已标记待查时，执行 `repair-review-evidence RUN TASK`。成功后使用返回的新任务 ID。
+- 带 `blocker` 的结果已提交时，用 `status RUN` 找到待补证据的视频和 `review_id`，再执行 `reopen-review RUN TASK`。它保留原结论和分集笔记，并返回新任务 ID。用 `read-review` 查看原来的疑点和评审结果。需要重读已完成的分集时，用 `read-review-part`。根据实际查证结果更新评分、理由和来源，疑点解决后将 `blocker` 设为 `null`，用新 ID 执行 `import-review`。还有疑点时保留 `blocker`，该条继续待核查。

@@ -401,6 +401,13 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       return {task_id:successor.id,replaced:id,parts:replacements};
     });
   }
+  async function reopenReview(runId,id) {
+    return withRunLease(runId,async()=>{
+      const successor=full.reopen(runId,id);
+      const current=status(runId).candidates.find(row=>row.bvid===successor.bvid);
+      return {task_id:current?.review_id??successor.id,reopened_from:id,bvid:successor.bvid,state:current?.state??successor.state};
+    });
+  }
   async function prepare(runId,signal,recheckFull=false) {
     return withRunLease(runId,async()=>{
       synchronize(runId);
@@ -452,7 +459,8 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
               continue;
             }
             pages=live;
-            save(row,'FULL_EVIDENCE_PENDING',{full_catalog:pages,stats:meta.value.stats??row.data.stats,error:null,
+            save(row,original?'FULL_EVIDENCE_UNAVAILABLE':'FULL_EVIDENCE_PENDING',{
+              full_catalog:pages,stats:meta.value.stats??row.data.stats,error:original?.code??null,
               evidence_failure:original});
           }
           const parts=[];
@@ -470,9 +478,11 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
               continue;
             }
             if(!target&&!canAcquire(row,'full-page',part.page))break;
-            beginEvidence(row,'full-page',part.page,'FULL_EVIDENCE_UNAVAILABLE');
+            if(!target)beginEvidence(row,'full-page',part.page,'FULL_EVIDENCE_UNAVAILABLE');
             const evidence=await acquireEvidence(row.bvid,part.page,'full',{mcp,cache,knownPart:part,fullAsr:true,
               platformMismatch:Boolean(row.data.force_full_asr),probeEmptyAsr:target&&original.code==='EVIDENCE_EMPTY',inspectPriorAsr});
+            if(target&&signal?.aborted)break;
+            if(target)beginEvidence(row,'full-page',part.page,'FULL_EVIDENCE_UNAVAILABLE');
             const checked={...part,hash:evidence.transcript_hash};
             const valid = (!row.data.force_full_asr || evidence.source==='asr') &&
               verifiedFullPart(evidence,checked,row.bvid);
@@ -570,7 +580,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       return {...current,recommended};
     }finally{history.db.close();}
   }
-  return {seed,screen,resume,previewWithJev,recheckJevPreview,repairPreviewEvidence,agentPreview,importAgentPreview,classification,setRunTaxonomy,evaluationPreview,recordFeedback,prepare,repairReviewEvidence,status,report,full,cache,close(){db.close();full.close();cache.close();}};
+  return {seed,screen,resume,previewWithJev,recheckJevPreview,repairPreviewEvidence,agentPreview,importAgentPreview,classification,setRunTaxonomy,evaluationPreview,recordFeedback,prepare,repairReviewEvidence,reopenReview,status,report,full,cache,close(){db.close();full.close();cache.close();}};
 }
 
 export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
@@ -659,6 +669,7 @@ export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
         return {task_id:task.id,page:part.page,state:'SUBTITLE_IDENTITY_HOLD'};
       }
       case 'repair-review-evidence': return await engine.repairReviewEvidence(runId,arg);
+      case 'reopen-review': return await engine.reopenReview(runId,arg);
       case 'import-review': {
         const batch=read(arg);
         if(!Array.isArray(batch)||batch.length<1||batch.length>fullReviewBatchSize||

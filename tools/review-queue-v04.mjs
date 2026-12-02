@@ -129,6 +129,13 @@ export function openReviewQueue(path = privatePath) {
     return task;
   }
   function release(id) { db.prepare('DELETE FROM evidence_dependencies WHERE task_id=?').run(id); }
+  function copyProgress(id, successor) {
+    db.prepare(`INSERT INTO full_review_part_progress
+      SELECT ?,p.page,p.hash,p.note,p.refs,p.reviewer,p.completed_at FROM full_review_part_progress p
+      WHERE p.task_id=? AND EXISTS (SELECT 1 FROM json_each(?) j
+        WHERE json_extract(j.value,'$.page')=p.page AND json_extract(j.value,'$.hash')=p.hash)
+      ON CONFLICT DO NOTHING`).run(successor.id,id,JSON.stringify(successor.input.parts));
+  }
   // Promote already-reviewed rows persisted under the previous eight-point rule.
   if (db.prepare("SELECT 1 FROM full_review_tasks WHERE state='PENDING_VERIFICATION' LIMIT 1").get()) {
     tx(() => {
@@ -172,6 +179,28 @@ export function openReviewQueue(path = privatePath) {
   }
   return {
     enqueue(task) { return tx(() => enqueue(task)); },
+    reopen(runId, id) {
+      return tx(() => {
+        const task = get(id);
+        if (task?.run_id !== runId) throw new Error('UNKNOWN_FULL_TASK');
+        const successorId = 'full-' + digest(['reopen',id]);
+        if (task.state === 'SUPERSEDED' && get(successorId)) return get(successorId);
+        if (task.state !== 'NEEDS_EVIDENCE' || !task.output?.result?.blocker)
+          throw new Error('FULL_REVIEW_HAS_NO_BLOCKER');
+        for (const part of task.input.parts) {
+          if (!verifiedFullPart(cache.read(part.hash),part,task.bvid)) throw new Error('FULL_EVIDENCE_UNAVAILABLE');
+        }
+        const input = {...task.input,reopened_from:id};
+        db.prepare("INSERT INTO full_review_tasks(id,run_id,bvid,state,input) VALUES (?,?,?,'PENDING_GPT_REVIEW',?)")
+          .run(successorId,runId,task.bvid,JSON.stringify(input));
+        for (const part of input.parts) db.prepare('INSERT INTO evidence_dependencies VALUES(?,?)').run(successorId,part.hash);
+        const successor = get(successorId);
+        copyProgress(id,successor);
+        db.prepare("UPDATE full_review_tasks SET state='SUPERSEDED' WHERE id=?").run(id);
+        release(id);
+        return successor;
+      });
+    },
     replaceHeldParts(id, replacements) {
       return tx(() => {
         const task = pendingTask(id);
@@ -185,11 +214,7 @@ export function openReviewQueue(path = privatePath) {
         });
         const successor = enqueue({...task.input,runId:task.run_id,bvid:task.bvid,pages:parts},task.input);
         db.prepare("UPDATE full_review_tasks SET state='SUPERSEDED' WHERE id=?").run(id);
-        db.prepare(`INSERT INTO full_review_part_progress
-          SELECT ?,p.page,p.hash,p.note,p.refs,p.reviewer,p.completed_at FROM full_review_part_progress p
-          WHERE p.task_id=? AND EXISTS (SELECT 1 FROM json_each(?) j
-            WHERE json_extract(j.value,'$.page')=p.page AND json_extract(j.value,'$.hash')=p.hash)
-          ON CONFLICT DO NOTHING`).run(successor.id,id,JSON.stringify(parts));
+        copyProgress(id,successor);
         return successor;
       });
     },
@@ -204,7 +229,7 @@ export function openReviewQueue(path = privatePath) {
       if (heldPages(task).length) throw new Error('SUBTITLE_IDENTITY_HOLD');
       const part = progress(task).find(p => p.page === page);
       if (!part) throw new Error('UNKNOWN_REVIEW_PART');
-      return part.state === 'COMPLETE' ? {part} : {part,material:materialPart(task,part)};
+      return part.state === 'COMPLETE' && !task.input.reopened_from ? {part} : {part,material:materialPart(task,part)};
     },
     completeParts(id, entries, reviewer) {
       if (!short(reviewer,80,1) || !Array.isArray(entries) || !entries.length ||
@@ -241,14 +266,16 @@ export function openReviewQueue(path = privatePath) {
     packet(id) {
       const task = get(id);
       if (!task) throw new Error('UNKNOWN_FULL_TASK');
-      const {title,subcategory,parts} = task.input;
-      return {task_id:id,bvid:task.bvid,title,subcategory,parts,rubric,dimensions,taxonomy:task.input.classification?.active ?? activeTaxonomy,schema:reviewSchema};
+      const {title,subcategory,parts,reopened_from} = task.input;
+      return {task_id:id,bvid:task.bvid,title,subcategory,parts,rubric,dimensions,taxonomy:task.input.classification?.active ?? activeTaxonomy,schema:reviewSchema,
+        ...(reopened_from ? {previous_review:{task_id:reopened_from,result:get(reopened_from).output.result}} : {})};
     },
     import(id, output, reviewer) {
       if (!short(reviewer,80,1)) throw new Error('REVIEWER_REQUIRED');
       return tx(() => {
         const task = get(id);
         if (!task) throw new Error('UNKNOWN_FULL_TASK');
+        if (task.state === 'SUPERSEDED') throw new Error('FULL_TASK_NOT_PENDING');
         if (task.output) {
           if (digest(task.output.result) !== digest(output) || task.output.reviewer !== reviewer) throw new Error('REVIEW_RESULT_CONFLICT');
           return task;

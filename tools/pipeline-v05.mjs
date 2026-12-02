@@ -7,8 +7,8 @@ import { interestsCommand } from './interests-v05.mjs';
 
 const args = process.argv.slice(2);
 const supported = new Set(['doctor','self-check','discover','status','screen','resume','interests','taxonomy','preview','recheck-preview','repair-preview-evidence','preview-queue',
-  'import-preview','prepare','review-batch','review-queue','read-review','read-review-part','save-review-parts','hold-review-part',
-  'repair-review-evidence','import-review','report','feedback','cleanup','evaluation-preview']);
+  'import-preview','prepare','recheck-full-evidence','review-batch','review-queue','read-review','read-review-part','save-review-parts','hold-review-part',
+  'repair-review-evidence','reopen-review','import-review','report','feedback','cleanup','evaluation-preview']);
 
 try {
   if (!supported.has(args[0])) throw new Error('UNKNOWN_COMMAND: 见 README.md');

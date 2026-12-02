@@ -9,6 +9,7 @@ export function packReviewBatch(queue,runId,maxChars=48_000) {
     const pending_pages=packet.parts.length>1
       ? queue.progress(task.id).filter(part=>part.state!=='COMPLETE').map(part=>part.page) : [];
     const payload={task_id:task.id,bvid:packet.bvid,title:packet.title,subcategory:packet.subcategory,pending_pages,
+      ...(packet.previous_review ? {previous_review:packet.previous_review} : {}),
       parts:materials.map(({page,duration,source,transcript_hash,segments})=>({page,duration,source,transcript_hash,segments}))};
     const length=JSON.stringify(payload).length;
     if(length>maxChars) {

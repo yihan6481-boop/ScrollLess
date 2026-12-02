@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readdirSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -31,7 +32,9 @@ async function commandFixture(t) {
   for(const name of ['docs','prompts','schemas','tools']) {
     cpSync(new URL(`../${name}/`,import.meta.url),join(dir,name),{recursive:true});
   }
-  return import(pathToFileURL(join(dir,'tools','pipeline-v04.mjs')).href);
+  const pipeline=await import(pathToFileURL(join(dir,'tools','pipeline-v04.mjs')).href);
+  const command=(...args)=>JSON.parse(execFileSync(process.execPath,[join(dir,'tools','pipeline-v05.mjs'),...args],{encoding:'utf8'}));
+  return {...pipeline,command,dir};
 }
 
 test('preview command keeps the database open through the Jev request and saves its decision',async t=>{
@@ -89,6 +92,56 @@ test('accepts silence while rejecting truncated, mismatched or invalid full evid
   assert.equal(verifiedFullPart(bad,{...row.pages[0],hash:bad.transcript_hash},bvid),false);
   assert.throws(()=>engine.full.enqueue({...row,runId:'incomplete',pages:[...row.pages,{page:2,cid:101,duration:24,hash:'missing'}]}),
     /FULL_EVIDENCE_UNAVAILABLE/);
+});
+
+test('public recovery commands preserve a blocked multipart review and accept a verified resubmission',async t=>{
+  const {openPipeline,command,dir}=await commandFixture(t);
+  const run='recover-review';
+  const engine=openPipeline();
+  let task, blocked;
+  try {
+    const pages=[1,2].map(page=>{
+      const evidence=engine.cache.save('review-'+page,{bvid,scope:'full',source:'asr',language:'zh',
+        cid:100+page,page,duration:24,truncated:false,status:'EVIDENCE_READY',segments:cues});
+      return {page,cid:100+page,duration:24,hash:evidence.transcript_hash};
+    });
+    engine.seed(run,[{...meta,pages}],true);
+    await engine.prepare(run);
+    [task]=engine.full.list(run);
+    const evidence=cues.map(({start,end,text})=>({page:1,start,end,quote:text}));
+    engine.full.completeParts(task.id,pages.map(({page,hash})=>({
+      page,hash,note:'保留的分集笔记',evidence:[{...evidence[0],page}],
+    })),'first');
+    blocked={v2_subcategory:task.input.subcategory,scores:[2,2,1,1,2],reasons:['信息','示例','边界','价值','结构'],
+      covered_parts:pages.map(part=>part.hash),evidence,whole_video_value:'测试总结',credibility_caveats:'',
+      visual_limitations:'',blocker:'重要主张待核实',claims:['需要核实一项主张'],version_scope:'',verification_sources:[]};
+    engine.full.import(task.id,blocked,'first');
+    assert.throws(()=>engine.full.reopen('another-run',task.id),/UNKNOWN_FULL_TASK/);
+  } finally {engine.close();}
+
+  assert.equal(command('recheck-full-evidence',run).counts.NEEDS_EVIDENCE,1);
+  const reopened=command('reopen-review',run,task.id);
+  const id=reopened.task_id;
+  assert.notEqual(id,task.id);
+  assert.equal(reopened.state,'PENDING_GPT_REVIEW');
+  assert.deepEqual(command('reopen-review',run,task.id),reopened);
+  const {packet,progress}=command('read-review',run,id);
+  assert.deepEqual(packet.previous_review,{task_id:task.id,result:blocked});
+  assert.deepEqual(progress.map(part=>part.state),['COMPLETE','COMPLETE']);
+  assert.equal(command('read-review-part',run,id,'2').material.page,2);
+  assert.equal(command('review-batch',run).tasks[0].previous_review.result.blocker,blocked.blocker);
+  const submit=join(dir,'review.json');
+  const verified={...blocked,blocker:null,verification_sources:['https://example.com/primary']};
+  writeFileSync(submit,JSON.stringify([{task_id:id,result:verified}]));
+  assert.equal(command('import-review',run,submit,'second')[0].state,'FULL_READ');
+  assert.equal(command('report',run).recommended,1);
+
+  const saved=openPipeline();
+  try {
+    assert.deepEqual(saved.full.get(task.id).output.result,blocked);
+    assert.throws(()=>saved.full.import(task.id,blocked,'first'),/FULL_TASK_NOT_PENDING/);
+    assert.throws(()=>saved.full.reopen(run,id),/FULL_REVIEW_HAS_NO_BLOCKER/);
+  } finally {saved.close();}
 });
 
 test('offline prepare, real quote validation, crash replay and the eight-point threshold',async t=>{
@@ -225,9 +278,15 @@ test('rechecks only the old full evidence holds and leaves existing reviews unto
   const recovered = 'BV1VmJo6KE9Q', denied = 'BV1LE4c6PE2A';
   const part = {page:1,cid:123,duration:100};
   const calls = [];
+  const interrupted = new AbortController();
+  let interruptTranscript = true;
   const withMcp = work => work({async call(name, args) {
     const bvid = args.bvid_or_url;
     calls.push([name,bvid]);
+    if (name === 'get_video_transcript' && interruptTranscript) {
+      interrupted.abort();
+      return {ok:false,code:'MCP_EVIDENCE_REQUEST_FAILED'};
+    }
     return name === 'get_video_metadata' ? {ok:true,value:{bvid,pages:[part]}} :
       {ok:true,value:{bvid,page:1,cid:123,language:'zh',data_source:'subtitle',
         transcript:'[00:00:10 --> 00:00:12] 第一段\n[00:01:15 --> 00:01:20] 第二段'}};
@@ -247,12 +306,18 @@ test('rechecks only the old full evidence holds and leaves existing reviews unto
       .run(JSON.stringify(data),run,bvid);
   }
   db.close();
+  const beforeRetry = await engine.prepare(run,interrupted.signal,true);
+  assert.equal(beforeRetry.candidates.find(x=>x.bvid===recovered).error,'EVIDENCE_GAP');
+  interruptTranscript = false;
   const status = await engine.prepare(run,undefined,true);
   assert.equal(status.candidates.find(x=>x.bvid===recovered).state,'PENDING_GPT_REVIEW');
   assert.equal(status.candidates.find(x=>x.bvid===denied).error,'ACCESS_DENIED');
   assert.deepEqual(engine.full.get(review.id),accepted);
   await engine.prepare(run,undefined,true);
-  assert.deepEqual(calls,[['get_video_metadata',recovered],['get_video_transcript',recovered]]);
+  assert.deepEqual(calls,[
+    ['get_video_metadata',recovered],['get_video_transcript',recovered],
+    ['get_video_metadata',recovered],['get_video_transcript',recovered],
+  ]);
 });
 
 
