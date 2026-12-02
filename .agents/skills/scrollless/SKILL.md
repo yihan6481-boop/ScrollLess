@@ -59,7 +59,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
 
 1. 新批次选新的 RUN ID。用户未指定条数时，筛首页 100 条、关注流 20 条，执行 `scrollless.cmd discover RUN 100 20`。用户指定条数时，按指定数量运行。续跑时先 `status RUN`，并使用同一 ID。发现源失败时，报告具体原因和实际覆盖情况。
 2. 执行 `screen RUN` 准备片头，再执行 `preview RUN` 由 Jev 初筛。只试一条用 `preview RUN 1`。Jev 按该批次冻结的兴趣只做一次选择，选中关注子类就放行，明确无关就跳过，材料不足就待核查。
-3. 执行 `resume RUN`，Jev 复核待核查候选一次，并为放行的视频准备全文。复核会复用现有片头，缺片头时补取一次。只复核少量候选可用 `recheck-preview RUN 条数`。
+3. 执行 `resume RUN`，Jev 复核待核查候选一次，并为放行的视频准备全文。待核查候选若来自 B 站 AI 字幕，复核会改用前 20 秒音频的本机转写，通过后整片也用本机转写。其他候选复用可用片头，缺片头时补取一次。只复核少量候选可用 `recheck-preview RUN 条数`。
+   已知某条候选的字幕串片且还未生成整片评审任务时，执行 `repair-preview-evidence RUN BV`，在原批次用本机 ASR 重做这条的初筛。放行后使用 `prepare RUN` 准备全文。已有整片评审任务时，按整片评审协议处理。
 4. Jev 缺 API Key 或调用失败时，报告具体原因。已写入的初筛和复核结果会保留。修复后用同一 RUN ID 执行 `resume RUN`。用户没有 Key 时，改用下面的 Agent 初筛。
 
 ### Agent 初筛（没有 Jev Key 时）

@@ -26,13 +26,13 @@ const fullWork = new Set(['FULL_EVIDENCE_PENDING', 'FULL_EVIDENCE_UNAVAILABLE'])
 const evidenceWait = new Set(['INTRO_EVIDENCE_PENDING','FULL_EVIDENCE_PENDING','FULL_EVIDENCE_UNAVAILABLE',
   'NEEDS_EVIDENCE','EVIDENCE_PENDING','NEEDS_MORE_EVIDENCE','SUBTITLE_IDENTITY_HOLD']);
 const evidenceAttempts = 2;
-const canRecheckJev = row => row.state==='NEEDS_MORE_EVIDENCE' && !row.data.jev_recheck &&
+const canRecheckJev = row => row.state==='NEEDS_MORE_EVIDENCE' && !row.data.jev_recheck && !row.data.preview_repair &&
   /^jev[-.\w]{0,70}$/.test(row.data.agent_decision?.reviewer ?? '');
 const temporaryErrors = new Set(['INTERRUPTED','MCP_EVIDENCE_REQUEST_FAILED','BILIBILI_API_ERROR',
   'RESOURCE_LIMIT','MEDIA_TIMEOUT','GPU_LEASE_BUSY']);
 const temporaryEvidence = code => temporaryErrors.has(code) || /^(?:MEDIA_HTTP|MEDIA_RANGE_REFUSED|PLAYBACK_HTTP)_(?:429|5\d\d)$/.test(code);
 
-export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withBilibiliMcp,fetchImpl=globalThis.fetch,agent=true,readTaxonomy=currentTaxonomy}={}) {
+export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withBilibiliMcp,fetchImpl=globalThis.fetch,agent=true,readTaxonomy=currentTaxonomy,acquireEvidence=getEvidence}={}) {
   const cache=openEvidenceCache(path), full=openReviewQueue(path);
   const db=new DatabaseSync(path);
   db.exec(`PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS v04_candidates(
@@ -224,7 +224,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
         for(const row of online) {
           if(signal?.aborted)break;
           beginEvidence(row,'intro',1,'INTRO_EVIDENCE_PENDING');
-          const evidence=await getEvidence(row.bvid,1,'intro',{mcp,cache});
+          const evidence=await acquireEvidence(row.bvid,1,'intro',{mcp,cache});
           if(signal?.aborted)break;
           if(evidence.status==='EVIDENCE_READY')queueAgentPreview(row,evidence);
           else queueAgentPreview(row,null,evidence.error_code);
@@ -285,6 +285,57 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
     return withRunLease(runId,()=>runJevPreview({classification,agentPreview,importAgentPreview,status},
       runId,{fetchImpl,signal,limit}));
   }
+  async function judgePreviewAgain(row,snapshot,signal,{repair=false}={}) {
+    const record=repair?'preview_repair':'jev_recheck';
+    let evidence=row.data.intro_hash && cache.read(row.data.intro_hash);
+    const forceAsr=repair || Boolean(row.data.invalid_intro) ||
+      (row.data.intro_source==='ai_subtitle' && !row.data.jev_evidence_retry);
+    if(forceAsr && !row.data.invalid_intro) {
+      save(row,'NEEDS_MORE_EVIDENCE',{
+        invalid_intro:{hash:row.data.intro_hash??null,source:row.data.intro_source??null,
+          reason:repair?'USER_REPORTED_SUBTITLE_MISMATCH':'UNCERTAIN_AI_SUBTITLE'},
+        intro_hash:null,intro_source:null,subcategory:null,error:'PREVIEW_ASR_REPAIR_PENDING',
+      });
+      evidence=null;
+    }
+    if(!jevIntroText(evidence?.segments??[]).length && (forceAsr || !row.data.jev_evidence_retry)) {
+      const refreshed=await withMcp(mcp=>acquireEvidence(row.bvid,1,'intro',{
+        mcp,cache,refresh:true,platformMismatch:forceAsr,
+      }));
+      if(signal?.aborted)return null;
+      const usable=refreshed.status==='EVIDENCE_READY' && (!forceAsr || refreshed.source==='asr') &&
+        jevIntroText(refreshed.segments??[]).length>0;
+      const code=refreshed.error_code??'EVIDENCE_EMPTY';
+      if(forceAsr && !usable) {
+        const result={decision:'NEEDS_MORE_EVIDENCE',subcategory:null,reason:'本机 ASR 未取得可用片头。'};
+        const error={code,media_error:refreshed.media_error??null};
+        save(row,'NEEDS_MORE_EVIDENCE',{[record]:result,error:code,jev_evidence_retry:code,preview_asr_failure:error});
+        cache.release(dependency(row,'intro'));
+        return {...result,bvid:row.bvid,source:null,error};
+      }
+      if(usable) {
+        evidence=refreshed;
+        cache.pin(dependency(row,'intro'),refreshed.transcript_hash);
+      }
+      save(row,row.state,{jev_evidence_retry:usable?'EVIDENCE_READY':code,
+        ...(usable?{intro_hash:refreshed.transcript_hash,intro_source:refreshed.source,intro_unavailable:null}:{}),
+        ...(forceAsr?{preview_asr_failure:null,error:'PREVIEW_ASR_JEV_PENDING'}:{}),
+      });
+    }
+    const {result,reviewer,audit}=await classifyJevPreview({
+      task_id:row.data.agent_task_id,title:row.data.title,author:row.data.author??null,
+      subtitles:evidence?.segments??[],
+    },snapshot,{fetchImpl,signal,recheck:true});
+    const {decision,subcategory,reason}=result;
+    save(row,decision==='PASS_V2'?'FULL_EVIDENCE_PENDING':decision,{
+      subcategory,[record]:{decision,subcategory,reason,reviewer,audit},
+      ...(forceAsr?{force_full_asr:true}:{}),
+      error:decision==='NEEDS_MORE_EVIDENCE'?
+        (audit.has_intro?'JEV_RECHECK_UNCERTAIN':row.data.jev_evidence_retry??'JEV_RECHECK_NO_INTRO'):null,
+    });
+    cache.release(dependency(row,'intro'));
+    return {bvid:row.bvid,decision,subcategory,reason,source:evidence?.source??null};
+  }
   async function recheckJevPreview(runId,signal,limit=Infinity) {
     return withRunLease(runId,async()=>{
       synchronize(runId);
@@ -292,33 +343,28 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       const snapshot=classification(runId);
       let processed=0;
       for(const row of waiting) {
-        if(signal?.aborted)break;
-        let evidence=row.data.intro_hash && cache.read(row.data.intro_hash);
-        if(!jevIntroText(evidence?.segments??[]).length && !row.data.jev_evidence_retry) {
-          const refreshed=await withMcp(mcp=>getEvidence(row.bvid,1,'intro',{mcp,cache,refresh:true}));
-          if(signal?.aborted)break;
-          const usable=jevIntroText(refreshed.segments??[]).length>0;
-          if(usable) {
-            evidence=refreshed;
-            cache.pin(dependency(row,'intro'),refreshed.transcript_hash);
-          }
-          save(row,row.state,{jev_evidence_retry:usable?'EVIDENCE_READY':refreshed.error_code??'EVIDENCE_EMPTY',
-            ...(usable?{intro_hash:refreshed.transcript_hash,intro_source:refreshed.source,intro_unavailable:null}:{})});
-        }
-        const {result,reviewer,audit}=await classifyJevPreview({
-          task_id:row.data.agent_task_id,title:row.data.title,author:row.data.author??null,
-          subtitles:evidence?.segments??[],
-        },snapshot,{fetchImpl,signal,recheck:true});
-        const {decision,subcategory,reason}=result;
-        save(row,decision==='PASS_V2'?'FULL_EVIDENCE_PENDING':decision,{
-          subcategory,jev_recheck:{decision,subcategory,reason,reviewer,audit},
-          error:decision==='NEEDS_MORE_EVIDENCE'?
-            (audit.has_intro?'JEV_RECHECK_UNCERTAIN':row.data.jev_evidence_retry??'JEV_RECHECK_NO_INTRO'):null,
-        });
-        cache.release(dependency(row,'intro'));
+        if(signal?.aborted || !await judgePreviewAgain(row,snapshot,signal))break;
         processed++;
       }
       return {...status(runId),jev_rechecked:processed};
+    });
+  }
+  async function repairPreviewEvidence(runId,bvid,signal) {
+    if(!agent || !/^BV[A-Za-z0-9]{10}$/.test(bvid??''))throw new Error('INVALID_PREVIEW_REPAIR_BVID');
+    return withRunLease(runId,async()=>{
+      synchronize(runId);
+      const row=rows(runId).find(candidate=>candidate.bvid===bvid);
+      if(!row)throw new Error('UNKNOWN_CANDIDATE');
+      if(row.data.review_id || !['SKIPPED','NEEDS_MORE_EVIDENCE','FULL_EVIDENCE_PENDING','FULL_EVIDENCE_UNAVAILABLE'].includes(row.state)
+          || !row.data.agent_decision)throw new Error('PREVIEW_REPAIR_REQUIRES_NO_FULL_REVIEW');
+      if(row.data.preview_repair?.audit && row.data.intro_source==='asr') {
+        const {decision,subcategory,reason}=row.data.preview_repair;
+        return {bvid,decision,subcategory,reason,source:'asr'};
+      }
+      if(fullWork.has(row.state))save(row,'NEEDS_MORE_EVIDENCE',{evidence_failure:null});
+      const result=await judgePreviewAgain(row,classification(runId),signal,{repair:true});
+      if(!result)throw new Error('PREVIEW_REPAIR_INTERRUPTED');
+      return result;
     });
   }
   const screen = screenAgent;
@@ -331,7 +377,8 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
     const done=row.data.full_parts?.find(record=>record.page===part.page);
     const key=JSON.stringify([row.bvid,part.page,part.cid,part.duration,'full']);
     const saved=done&&cache.read(done.hash);
-    const evidence=saved&&!heldFullEvidence(cache,saved)?saved:cache.find(key);
+    const source=row.data.force_full_asr?'asr':null;
+    const evidence=saved&&(!source||saved.source===source)&&!heldFullEvidence(cache,saved)?saved:cache.find(key,Date.now(),source);
     const checked={...part,hash:evidence?.transcript_hash};
     return verifiedFullPart(evidence,checked,row.bvid)&&!heldFullEvidence(cache,evidence) ? checked : null;
   }
@@ -369,7 +416,8 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
         const cached=row.data.pages?.map(page=>({...page,hash:page.hash??row.data.hash}));
         if(cached?.length&&cached.every(part=>{
           const evidence=cache.read(part.hash??'');
-          return verifiedFullPart(evidence,part,row.bvid)&&!heldFullEvidence(cache,evidence);
+          return (!row.data.force_full_asr||evidence?.source==='asr') &&
+            verifiedFullPart(evidence,part,row.bvid)&&!heldFullEvidence(cache,evidence);
         })){
           enqueue(row,cached);
           continue;
@@ -423,10 +471,11 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
             }
             if(!target&&!canAcquire(row,'full-page',part.page))break;
             beginEvidence(row,'full-page',part.page,'FULL_EVIDENCE_UNAVAILABLE');
-            const evidence=await getEvidence(row.bvid,part.page,'full',{mcp,cache,knownPart:part,fullAsr:true,
-              probeEmptyAsr:target&&original.code==='EVIDENCE_EMPTY',inspectPriorAsr});
+            const evidence=await acquireEvidence(row.bvid,part.page,'full',{mcp,cache,knownPart:part,fullAsr:true,
+              platformMismatch:Boolean(row.data.force_full_asr),probeEmptyAsr:target&&original.code==='EVIDENCE_EMPTY',inspectPriorAsr});
             const checked={...part,hash:evidence.transcript_hash};
-            const valid = verifiedFullPart(evidence,checked,row.bvid);
+            const valid = (!row.data.force_full_asr || evidence.source==='asr') &&
+              verifiedFullPart(evidence,checked,row.bvid);
             if (original) {
               const { source, platform_error, media_error, asr_check, timestamp_issues, invalid_cue_count,
                 timestamp_repairs, repaired_cue_count, segments } = evidence;
@@ -468,7 +517,8 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       first_decision:data.agent_decision?.decision??null,subcategory:data.agent_decision?.subcategory??null,
       reason:data.agent_decision?.reason??null,state,
       jev_preview_audit:data.jev_preview_audit??null,jev_recheck:data.jev_recheck??null,
-      jev_evidence_retry:data.jev_evidence_retry??null,
+      jev_evidence_retry:data.jev_evidence_retry??null,invalid_intro:data.invalid_intro??null,
+      preview_repair:data.preview_repair??null,preview_asr_failure:data.preview_asr_failure??null,
       subtitles:data.intro_hash?cache.read(data.intro_hash)?.segments??[]:[],
     }))};
   }
@@ -520,7 +570,7 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
       return {...current,recommended};
     }finally{history.db.close();}
   }
-  return {seed,screen,resume,previewWithJev,recheckJevPreview,agentPreview,importAgentPreview,classification,setRunTaxonomy,evaluationPreview,recordFeedback,prepare,repairReviewEvidence,status,report,full,cache,close(){db.close();full.close();cache.close();}};
+  return {seed,screen,resume,previewWithJev,recheckJevPreview,repairPreviewEvidence,agentPreview,importAgentPreview,classification,setRunTaxonomy,evaluationPreview,recordFeedback,prepare,repairReviewEvidence,status,report,full,cache,close(){db.close();full.close();cache.close();}};
 }
 
 export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
@@ -549,6 +599,7 @@ export async function main([action,runId,arg,extra,reason], {agent=true}={}) {
         return action==='preview'?await engine.previewWithJev(runId,ctrl.signal,limit):
           await engine.recheckJevPreview(runId,ctrl.signal,limit);
       }
+      case 'repair-preview-evidence': return await engine.repairPreviewEvidence(runId,arg,ctrl.signal);
       case 'preview-queue': return engine.agentPreview(runId);
       case 'import-preview': return engine.importAgentPreview(runId,read(arg),extra);
       case 'doctor': return {node:process.version,backend:'agent',preview_backend:'jev',

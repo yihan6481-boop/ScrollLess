@@ -141,3 +141,68 @@ test('resume rechecks old Jev decisions once and acquires missing intro evidence
     assert.equal(requests,2);
   } finally {engine.close();}
 });
+test('uncertain AI subtitles are replaced with audio in automatic and targeted rechecks',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'scout-jev-subtitle-repair-'));
+  const previousKey=process.env.TYPESAFE_API_KEY;
+  process.env.TYPESAFE_API_KEY='fixture';
+  t.after(()=>{
+    if(previousKey===undefined)delete process.env.TYPESAFE_API_KEY;
+    else process.env.TYPESAFE_API_KEY=previousKey;
+    rmSync(root,{recursive:true,force:true});
+  });
+  const calls=[];
+  const sent=[];
+  const metadata={bvid:task.bvid,pages:[{page:1,cid:1,duration:20}]};
+  let audioAvailable=true;
+  const engine=openPipeline(join(root,'evidence.sqlite'),join(root,'history.sqlite'),{
+    withMcp:async work=>work({call:async()=>({ok:true,value:metadata})}),
+    acquireEvidence:async(bvid,page,scope,{platformMismatch,cache})=>{
+      calls.push({scope,forced:Boolean(platformMismatch)});
+      if(platformMismatch&&!audioAvailable)
+        return {status:'EVIDENCE_PENDING',error_code:'INTRO_ASR_UNAVAILABLE',media_error:'MEDIA_HTTP_302',segments:[]};
+      return cache.save(JSON.stringify([bvid,page,1,20,scope]),{
+        bvid,page,cid:1,duration:20,scope,status:'EVIDENCE_READY',truncated:false,
+        language:'zh',source:platformMismatch?'asr':'ai_subtitle',error_code:null,
+        covered_intervals:[[0,20]],gaps:[],
+        segments:scope==='intro'?[{start:0,end:20,text:platformMismatch?'真实的 AI 工具实操':'错配的水蛭字幕'}]:
+          [{start:0,end:10,text:'导入工作流'},{start:10,end:20,text:'检验实际输出'}],
+      });
+    },
+    fetchImpl:async(_url,options)=>{
+      const {intro}=JSON.parse(options.body).state;
+      sent.push(intro);
+      return answer('topic_01_01',0.91);
+    },
+  });
+  try {
+    engine.seed('repair',[{bvid:task.bvid,title:task.title,source:'home_feed'}]);
+    await engine.screen('repair');
+    const [intro]=engine.agentPreview('repair').tasks;
+    engine.importAgentPreview('repair',[{task_id:intro.task_id,decision:'NEEDS_MORE_EVIDENCE',subcategory:null,reason:'original'}],'jev-fixture');
+    audioAvailable=false;
+    await engine.recheckJevPreview('repair');
+    const [failed]=engine.evaluationPreview('repair').candidates;
+    assert.equal(failed.jev_recheck.decision,'NEEDS_MORE_EVIDENCE');
+    assert.equal(failed.preview_asr_failure.media_error,'MEDIA_HTTP_302');
+    assert.deepEqual(sent,[]);
+    assert.deepEqual(await engine.recheckJevPreview('repair').then(x=>x.jev_rechecked),0);
+    audioAvailable=true;
+    const repaired=await engine.repairPreviewEvidence('repair',task.bvid);
+    assert.equal(repaired.decision,'PASS_V2');
+    assert.deepEqual(sent,[['真实的 AI 工具实操']]);
+    const [candidate]=engine.evaluationPreview('repair').candidates;
+    assert.equal(candidate.first_decision,'NEEDS_MORE_EVIDENCE');
+    assert.equal(candidate.invalid_intro.source,'ai_subtitle');
+    assert.equal(candidate.preview_source,'asr');
+    const key=JSON.stringify([task.bvid,1,1,20,'full']);
+    engine.cache.save(key,{bvid:task.bvid,page:1,cid:1,duration:20,scope:'full',source:'ai_subtitle',
+      language:'zh',status:'EVIDENCE_READY',truncated:false,
+      segments:[{start:0,end:10,text:'错视频的第一条字幕'},{start:10,end:20,text:'错视频的第二条字幕'}]});
+    const prepared=await engine.prepare('repair');
+    assert.equal(prepared.counts.PENDING_GPT_REVIEW,1);
+    assert.deepEqual(calls,[{scope:'intro',forced:false},{scope:'intro',forced:true},
+      {scope:'intro',forced:true},{scope:'full',forced:true}]);
+    const [review]=engine.full.list('repair');
+    assert.equal(engine.full.material(review)[0].source,'asr');
+  } finally {engine.close();}
+});

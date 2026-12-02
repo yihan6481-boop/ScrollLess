@@ -7,7 +7,8 @@
 | `self-check` | 离线验证任务读取、结果写入、校验与报告。 |
 | `discover RUN 100 20`；`screen RUN` | 按默认规模发现候选（首页 100 条、关注流 20 条），准备最多 20 秒的片头证据。可显式指定其他条数。 |
 | `preview RUN [条数]` | 调用 Jev 初筛并逐条保存结果。已有决定会被复用。 |
-| `recheck-preview RUN [条数]` | 复核已有 Jev 待定候选一次，缺少片头时补取。 |
+| `recheck-preview RUN [条数]` | 复核已有 Jev 待定候选一次，B 站 AI 字幕改用本机音频转写。 |
+| `repair-preview-evidence RUN BV` | 用本机 ASR 替换指定候选的错配片头并重新初筛，放行后整片也用 ASR。适用于还未生成整片评审任务的候选。 |
 | `resume RUN` | 继续未完成的 Jev 初筛、待定复核与放行后的全文证据准备。 |
 | `taxonomy RUN`；`preview-queue RUN` | 读取版本固定的分类与一批任务。重复领取会返回仍待处理的任务。 |
 | `import-preview RUN FILE REVIEWER` | 提交 `[{task_id,decision,subcategory,reason}]`。有效决定为 PASS_V2、SKIPPED、NEEDS_MORE_EVIDENCE。 |
