@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$ClaudeCode)
+param([switch]$ClaudeCode, [switch]$NoPrompt)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -90,4 +90,41 @@ if ($ClaudeCode) {
     Copy-Item -Path (Join-Path $root '.agents/skills/scrollless/*') -Destination $destination -Recurse -Force
 }
 Invoke-Checked $node @((Join-Path $root 'tools/pipeline-v05.mjs'),'doctor')
-Write-Host 'Next: if you have not authorized Bilibili, run .\scrollless-auth.cmd in a local terminal.'
+# Interactive follow-ups run only in a real terminal. An Agent that runs this
+# script (stdin redirected) or -NoPrompt skips them and prints the next steps.
+$interactive = -not $NoPrompt -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+$needAuth = $true
+$needKey = -not [Environment]::GetEnvironmentVariable('TYPESAFE_API_KEY', 'User') -and -not $env:TYPESAFE_API_KEY
+
+if ($interactive) {
+    Write-Host ''
+    Write-Host 'Step 1/2: authorize Bilibili (the login stays on this computer).'
+    $answer = Read-Host 'Authorize now? [Y/n]'
+    if ($answer -notmatch '^[nN]') {
+        & (Join-Path $root 'scrollless-auth.cmd')
+        if ($LASTEXITCODE -eq 0) { $needAuth = $false }
+        else { Write-Host 'Authorization did not finish. Run .\scrollless-auth.cmd to retry.' }
+    }
+    if ($needKey) {
+        Write-Host ''
+        Write-Host 'Step 2/2: TypeSafe API key (optional, used for the first screening pass).'
+        Write-Host 'Press Enter to skip. Without it, your Agent can do that pass instead (see README).'
+        $secure = Read-Host 'TypeSafe API key' -AsSecureString
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+        try { $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+        if ($plain -and $plain.Trim()) {
+            [Environment]::SetEnvironmentVariable('TYPESAFE_API_KEY', $plain.Trim(), 'User')
+            $env:TYPESAFE_API_KEY = $plain.Trim()
+            $needKey = $false
+            Write-Host 'Key saved for your Windows user. Reopen your terminal and Agent so they can read it.'
+        }
+        $plain = $null
+    }
+}
+
+Write-Host ''
+Write-Host 'Setup finished.'
+if ($needAuth) { Write-Host 'Still to do: run .\scrollless-auth.cmd in a local terminal to authorize Bilibili.' }
+if ($needKey) { Write-Host 'Optional: save a TypeSafe key with setx TYPESAFE_API_KEY "your key", or let your Agent do the first screening pass.' }
+Write-Host 'Then open your Agent in this folder and say: use ScrollLess to screen Bilibili (small test: home 5, following 2).'

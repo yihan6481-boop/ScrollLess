@@ -35,10 +35,10 @@ compatibility: 完整流程需要已初始化的 Windows x64 项目、本地命�
 初始化会下载 Node、Python、faster-whisper 和转写模型，体积较大。先告诉用户要做什么并得到同意，再在项目根目录运行：
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-windows.ps1 -NoPrompt
 ```
 
-在 Claude Code 中，命令末尾加 `-ClaudeCode`。耗时较长，用足够长的超时，或放到后台运行并检查输出。下载失败时重新运行同一命令。完成后再运行 `scrollless.cmd doctor` 确认。
+`-NoPrompt` 让脚本不在中途询问授权和 Key。在 Claude Code 中，命令末尾再加 `-ClaudeCode`。耗时较长，用足够长的超时，或放到后台运行并检查输出。下载失败时重新运行同一命令。完成后再运行 `scrollless.cmd doctor` 确认。
 
 初始化只能由 Agent 完成到这一步。B 站授权和 `TYPESAFE_API_KEY` 必须由用户本人处理，Agent 不代做，也不让用户在对话里贴 Key。
 
