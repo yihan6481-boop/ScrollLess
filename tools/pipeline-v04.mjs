@@ -30,7 +30,9 @@ const canRecheckJev = row => row.state==='NEEDS_MORE_EVIDENCE' && !row.data.jev_
   /^jev[-.\w]{0,70}$/.test(row.data.agent_decision?.reviewer ?? '');
 const temporaryErrors = new Set(['INTERRUPTED','MCP_EVIDENCE_REQUEST_FAILED','BILIBILI_API_ERROR',
   'RESOURCE_LIMIT','MEDIA_TIMEOUT','GPU_LEASE_BUSY']);
-const temporaryEvidence = code => temporaryErrors.has(code) || /^(?:MEDIA_HTTP|MEDIA_RANGE_REFUSED|PLAYBACK_HTTP)_(?:429|5\d\d)$/.test(code);
+const isFullMetadataToolError = (stage, code) => stage === 'full-metadata' && code === 'MCP_TOOL_ERROR';
+const temporaryEvidence = (code, stage) => isFullMetadataToolError(stage, code) ||
+  temporaryErrors.has(code) || /^(?:MEDIA_HTTP|MEDIA_RANGE_REFUSED|PLAYBACK_HTTP)_(?:429|5\d\d)$/.test(code);
 
 export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withBilibiliMcp,fetchImpl=globalThis.fetch,agent=true,readTaxonomy=currentTaxonomy,acquireEvidence=getEvidence}={}) {
   const cache=openEvidenceCache(path), full=openReviewQueue(path);
@@ -91,11 +93,17 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
   }
   function previousFailure(row, stage, page) {
     const failure = row.data.evidence_failure;
-    if (failure?.stage === stage && failure.page === page) return failure;
+    if (failure?.stage === stage && (failure.page ?? null) === page) {
+      // Earlier versions marked this metadata error as non-retryable.
+      if (failure.retryable === false && failure.attempts === 1 && isFullMetadataToolError(stage, failure.code)) {
+        return {...failure,retryable:true};
+      }
+      return failure;
+    }
     if (!failure && row.data.error &&
         (stage === 'intro' && row.state === 'INTRO_EVIDENCE_PENDING' ||
          stage === 'full-metadata' && row.state === 'FULL_EVIDENCE_UNAVAILABLE')) {
-      return { attempts: 1, retryable: temporaryEvidence(row.data.error) };
+      return { attempts: 1, retryable: temporaryEvidence(row.data.error,stage) };
     }
     return { attempts: 0, retryable: true };
   }
@@ -111,8 +119,9 @@ export function openPipeline(path=cachePath,historyPath=privateDb,{withMcp=withB
   function evidenceFailed(row, state, evidence) {
     const code = evidence.error_code ?? 'EVIDENCE_UNAVAILABLE';
     const detail = evidence.media_error ?? null;
-    save(row,state,{error:code,evidence_failure:{...row.data.evidence_failure,code,media_error:detail,
-      platform_error:evidence.platform_error??null,retryable:temporaryEvidence(detail??code)}});
+    const failure = row.data.evidence_failure;
+    save(row,state,{error:code,evidence_failure:{...failure,code,media_error:detail,
+      platform_error:evidence.platform_error??null,retryable:temporaryEvidence(detail??code,failure?.stage)}});
   }
   function seed(runId, candidates, historical=false, audit=null) {
     if (!Array.isArray(candidates) || (!audit&&!candidates.length) || candidates.some(o=>!/^BV[A-Za-z0-9]{10}$/.test(o?.bvid)||

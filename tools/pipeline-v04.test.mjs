@@ -254,6 +254,87 @@ test('resumes at the failed full part and caps retries without resetting the bud
   } finally { reopened.close(); }
 });
 
+test('retries a new full metadata tool error on the next prepare and enqueues review', async t => {
+  let metadataCalls = 0;
+  const part = {page:1,cid:101,duration:24};
+  const withMcp = work => work({async call(name) {
+    if (name === 'get_video_metadata') {
+      metadataCalls++;
+      if (metadataCalls === 1) return {ok:false,code:'MCP_TOOL_ERROR'};
+      return {ok:true,value:{bvid,pages:[part]}};
+    }
+    assert.equal(name,'get_video_transcript');
+    return {ok:true,value:{bvid,page:1,cid:101,data_source:'subtitle',language:'zh',
+      transcript:'[00:00:00 --> 00:00:12] 第一段\n[00:00:12 --> 00:00:24] 第二段'}};
+  }});
+  const {engine} = fixture(t,{withMcp});
+  const run = 'metadata-recovery';
+  engine.seed(run,[meta],true);
+  const first = await engine.prepare(run);
+  assert.equal(first.outcome,'PARTIAL');
+  assert.equal(metadataCalls,1);
+  const {stage,attempts,code,retryable} = first.candidates[0].evidence_failure;
+  assert.deepEqual({stage,attempts,code,retryable},
+    {stage:'full-metadata',attempts:1,code:'MCP_TOOL_ERROR',retryable:true});
+  assert.equal((await engine.prepare(run)).counts.PENDING_GPT_REVIEW,1);
+  assert.equal(engine.full.list(run).length,1);
+  assert.equal(metadataCalls,2);
+});
+
+test('old metadata tool errors get one remaining attempt without reopening reviews or subtitle failures', async t => {
+  const recovered = 'BV1VmJo6KE9Q', exhausted = 'BV1LE4c6PE2A', denied = 'BV1drnJ6BEQY';
+  const subtitle = 'BV14jJR6UEtN', invalid = 'BV1RR7d6FE1E';
+  const part = {page:1,cid:101,duration:24};
+  const calls = [];
+  const withMcp = work => work({async call(name,args) {
+    const id = args.bvid_or_url;
+    calls.push([name,id]);
+    if (id === exhausted) return {ok:false,code:'MCP_TOOL_ERROR'};
+    if (id === denied) return {ok:false,code:'ACCESS_DENIED'};
+    if (id === invalid) return {ok:true,value:{bvid,pages:[part]}};
+    assert.equal(id,recovered);
+    if (name === 'get_video_metadata') return {ok:true,value:{bvid:id,pages:[part]}};
+    return {ok:true,value:{bvid:id,page:1,cid:101,data_source:'subtitle',language:'zh',
+      transcript:'[00:00:00 --> 00:00:12] 第一段\n[00:00:12 --> 00:00:24] 第二段'}};
+  }});
+  const {engine,dir,row,result} = fixture(t,{withMcp});
+  const run = 'legacy-metadata-recovery';
+  engine.seed(run,[row],true);
+  await engine.prepare(run);
+  const [review] = engine.full.list(run);
+  const accepted = engine.full.import(review.id,result,'first');
+  engine.seed(run,[recovered,exhausted,subtitle,denied,invalid].map(bvid=>({...meta,bvid})),true);
+
+  const db = new DatabaseSync(join(dir,'cache.sqlite'));
+  try {
+    for (const id of [recovered,exhausted,subtitle]) {
+      const stage = id === subtitle ? 'full-page' : 'full-metadata';
+      const data = {...meta,bvid:id,error:'MCP_TOOL_ERROR',full_catalog:id === subtitle ? [part] : null,
+        evidence_failure:{stage,page:id === subtitle ? 1 : undefined,attempts:1,code:'MCP_TOOL_ERROR',retryable:false}};
+      db.prepare("UPDATE v04_candidates SET state='FULL_EVIDENCE_UNAVAILABLE',data=? WHERE run_id=? AND bvid=?")
+        .run(JSON.stringify(data),run,id);
+    }
+  } finally { db.close(); }
+
+  await engine.prepare(run);
+  const status = await engine.prepare(run);
+  const candidate = id => status.candidates.find(row=>row.bvid===id);
+  assert.equal(status.outcome,'PARTIAL');
+  assert.equal(candidate(recovered).state,'PENDING_GPT_REVIEW');
+  assert.equal(candidate(exhausted).evidence_failure.attempts,2);
+  assert.equal(candidate(exhausted).error,'MCP_TOOL_ERROR');
+  assert.equal(candidate(denied).evidence_failure.retryable,false);
+  assert.equal(candidate(denied).error,'ACCESS_DENIED');
+  assert.equal(candidate(invalid).evidence_failure.retryable,false);
+  assert.equal(candidate(invalid).error,'FULL_METADATA_UNAVAILABLE');
+  assert.equal(candidate(subtitle).evidence_failure.attempts,1);
+  assert.deepEqual(engine.full.get(review.id),accepted);
+  assert.deepEqual(calls,[
+    ['get_video_metadata',recovered],['get_video_transcript',recovered],
+    ['get_video_metadata',exhausted],['get_video_metadata',denied],['get_video_metadata',invalid],
+  ]);
+});
+
 test('routes a GPT topic rejection before scoring and saves a confirmed correction', async t => {
   const {engine,row,result}=fixture(t);
   engine.seed('off-topic',[row],true);

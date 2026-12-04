@@ -166,6 +166,7 @@ ScrollLess is an Agent Skill (for Claude Code, Codex and other coding agents) th
 - `.\scrollless.cmd doctor` 检查本机运行组件。看到 `preview_backend: jev` 和 `jev_configured: true` 表示启动进程能读到 Jev 配置。B 站会话在首次发现候选时验证。
 - `screen RUN` 准备视频开头的字幕，`preview RUN 1` 在已有待粗筛批次里先试一条 Jev 请求，`preview RUN` 继续处理该批次。
 - `resume RUN` 复核 Jev 待定候选一次，并为放行的视频准备全文。只想先复核少量候选可用 `recheck-preview RUN 5`。
+- 取整片元数据时遇到 `MCP_TOOL_ERROR`，可用原运行 ID 执行 `prepare RUN` 补试一次，已完成的评审会保留。
 - 发现某条候选的字幕串片时，用 `repair-preview-evidence RUN BV` 在原批次以本机 ASR 重做该条初筛。
 - `status RUN` 查看进度，`report RUN` 重新生成报告。报告用 `COMPLETE` 或 `PARTIAL` 标明本轮是否还有待处理的项目。
 - `recheck-full-evidence RUN` 专项复查空字幕、覆盖缺口和异常时间戳。已提交的精读结果若仍有疑点，用 `reopen-review RUN TASK` 重新打开，然后在返回的新任务上补证、提交。
